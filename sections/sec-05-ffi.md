@@ -161,7 +161,7 @@ The `Impl` suffix signals that this function is an implementation detail — not
 
 Export `joinPath`. Do not export `joinPathImpl`. The module boundary is your firewall. (Official FFI Tips Guide)
 
-See also entries 153 and 154 for related FFI discipline.
+See also entries 154 and 155 for related FFI discipline.
 
 
 ---

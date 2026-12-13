@@ -185,7 +185,7 @@ sendMessage :: UserId -> UserId -> MessageBody -> Aff Unit
 
 The test from entry 5 still applies: "would swapping this value with another value of the same underlying type be a bug?" A single named field in a record fails that test — there is nothing to swap it with. Newtypes solve the positional confusion problem; named fields solve it differently.
 
-See also entry 141 for the complementary case where the newtype is warranted.
+See also entry 142 for the complementary case where the newtype is warranted.
 
 
 ---
@@ -193,7 +193,7 @@ See also entry 141 for the complementary case where the newtype is warranted.
 
 ## 97. Newtype everything that has different semantics from its base type
 
-This is the affirmative case for newtypes, complementing entry 140's restraint. When a `String` is not just a string — when it is a UUID, an email address, a file path, a CSS class name — wrap it. The newtype costs nothing at runtime and prevents an entire category of mixups at compile time.
+This is the affirmative case for newtypes, complementing entry 141's restraint. When a `String` is not just a string — when it is a UUID, an email address, a file path, a CSS class name — wrap it. The newtype costs nothing at runtime and prevents an entire category of mixups at compile time.
 
 ```purescript
 newtype EmailAddress = EmailAddress String
@@ -432,7 +432,7 @@ This separates what the application *can do* (capabilities) from what it *is* (d
 
 The structure is not prescriptive for all applications. A compiler pass has different concerns than a web application. But the principle holds: group by responsibility, not by file type. Do not put all your types in `Types.purs` and all your functions in `Utils.purs`. (Thomas Honeyman)
 
-See also entry 166 for the capability pattern that gives the `Capability/` directory its purpose.
+See also entry 168 for the capability pattern that gives the `Capability/` directory its purpose.
 
 
 ---
@@ -473,7 +473,7 @@ deactivateUser uid = do
 
 In tests, provide a mock implementation that records calls without performing them. The business logic is tested without HTTP requests, database connections, or console output. (Thomas Honeyman)
 
-This is the `ReaderT` pattern from entry 150 taken to its logical conclusion: the monad abstraction separates business logic from effect plumbing entirely.
+This is the `ReaderT` pattern from entry 151 taken to its logical conclusion: the monad abstraction separates business logic from effect plumbing entirely.
 
 
 ---

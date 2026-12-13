@@ -1226,7 +1226,7 @@ export function joinPathImpl(start, end) {
 }</code></pre>
 <p>The <code>Impl</code> suffix signals that this function is an implementation detail — not for direct consumption. The wrapper function is where PureScript types begin and JavaScript types end. Validation, <code>Maybe</code> wrapping, and <code>Effect</code> thunking all belong in the wrapper, not in the foreign module.</p>
 <p>Export <code>joinPath</code>. Do not export <code>joinPathImpl</code>. The module boundary is your firewall. (Official FFI Tips Guide)</p>
-<p>See also entries 153 and 154 for related FFI discipline.</p>
+<p>See also entries 154 and 155 for related FFI discipline.</p>
 <h3 id="entry-60"><a href="#entry-60" class="entry-link"><span class="entry-num">60.</span></a> Do not go point-free with runFn</h3>
 <p>The PureScript compiler inlines <code>runFn2</code>, <code>runFn3</code>, and their siblings only when they are fully saturated — applied to all their arguments. A point-free definition defeats this optimisation.</p>
 <pre><code class="language-haskell">-- Inlined: the compiler sees all arguments and generates a direct call.
@@ -1703,9 +1703,9 @@ type UserProfile = { name :: String, following :: Boolean, bio :: String }
 sendMessage :: UserId -&gt; UserId -&gt; MessageBody -&gt; Aff Unit
 -- Without newtypes, swapping sender and recipient is a silent bug.</code></pre>
 <p>The test from <a href="#entry-5">entry 5</a> still applies: "would swapping this value with another value of the same underlying type be a bug?" A single named field in a record fails that test — there is nothing to swap it with. Newtypes solve the positional confusion problem; named fields solve it differently.</p>
-<p>See also <a href="#entry-141">entry 141</a> for the complementary case where the newtype is warranted.</p>
+<p>See also <a href="#entry-142">entry 142</a> for the complementary case where the newtype is warranted.</p>
 <h3 id="entry-97"><a href="#entry-97" class="entry-link"><span class="entry-num">97.</span></a> Newtype everything that has different semantics from its base type</h3>
-<p>This is the affirmative case for newtypes, complementing <a href="#entry-140">entry 140</a>'s restraint. When a <code>String</code> is not just a string — when it is a UUID, an email address, a file path, a CSS class name — wrap it. The newtype costs nothing at runtime and prevents an entire category of mixups at compile time.</p>
+<p>This is the affirmative case for newtypes, complementing <a href="#entry-141">entry 141</a>'s restraint. When a <code>String</code> is not just a string — when it is a UUID, an email address, a file path, a CSS class name — wrap it. The newtype costs nothing at runtime and prevents an entire category of mixups at compile time.</p>
 <pre><code class="language-haskell">newtype EmailAddress = EmailAddress String
 newtype UserId = UserId String
 
@@ -1834,7 +1834,7 @@ transformToOutput = ...</code></pre>
   Main.purs      -- Entry point, wiring</code></pre>
 <p>This separates what the application <em>can do</em> (capabilities) from what it <em>is</em> (domain types) from how it <em>looks</em> (components and pages) from how it <em>talks to the outside world</em> (API). Each layer depends only on the layers below it.</p>
 <p>The structure is not prescriptive for all applications. A compiler pass has different concerns than a web application. But the principle holds: group by responsibility, not by file type. Do not put all your types in <code>Types.purs</code> and all your functions in <code>Utils.purs</code>. (Thomas Honeyman)</p>
-<p>See also <a href="#entry-166">entry 166</a> for the capability pattern that gives the <code>Capability/</code> directory its purpose.</p>
+<p>See also <a href="#entry-168">entry 168</a> for the capability pattern that gives the <code>Capability/</code> directory its purpose.</p>
 <h3 id="entry-107"><a href="#entry-107" class="entry-link"><span class="entry-num">107.</span></a> The capability pattern: type classes for effects, newtypes for implementations</h3>
 <p>Define your application's side effects as type class methods. Implement them in a production newtype. Swap in test implementations.</p>
 <pre><code class="language-haskell">-- Capability: what the application can do.
@@ -1860,7 +1860,7 @@ deactivateUser uid = do
     saveUser (user { active = false })
     logMsg Info ("Deactivated user " &lt;&gt; show uid)</code></pre>
 <p>In tests, provide a mock implementation that records calls without performing them. The business logic is tested without HTTP requests, database connections, or console output. (Thomas Honeyman)</p>
-<p>This is the <code>ReaderT</code> pattern from <a href="#entry-150">entry 150</a> taken to its logical conclusion: the monad abstraction separates business logic from effect plumbing entirely.</p>
+<p>This is the <code>ReaderT</code> pattern from <a href="#entry-151">entry 151</a> taken to its logical conclusion: the monad abstraction separates business logic from effect plumbing entirely.</p>
 <h3 id="entry-108"><a href="#entry-108" class="entry-link"><span class="entry-num">108.</span></a> Follow namespace conventions: Data for data, Control for control, Node for Node.js</h3>
 <p>PureScript's module namespace conventions carry semantic weight. They tell the reader what category of abstraction a module provides before they open the file.</p>
 <p><code>Data.*</code> is for data structures, types, and pure operations on them. <code>Data.Map</code>, <code>Data.Array</code>, <code>Data.Maybe</code>. <code>Control.*</code> is for control flow abstractions — monads, applicatives, continuations. <code>Control.Monad.Reader</code>, <code>Control.Alt</code>. <code>Effect.*</code> is for effectful operations. <code>Node.*</code> is for Node.js-specific bindings.</p>
@@ -1884,13 +1884,39 @@ if detailed
   then buildFullTree dataset
   else summarize dataset</code></pre>
 <p>Code ported from Haskell or written with Haskell intuitions can silently do more work than intended. Every <code>let</code> binding is evaluated at the point of definition, not at the point of use. If only one of several bindings is needed, move the others into the branch that uses them or compute them lazily with an explicit thunk.</p>
-<h3 id="entry-110"><a href="#entry-110" class="entry-link"><span class="entry-num">110.</span></a> Infinite structures do not work</h3>
+<h3 id="entry-110"><a href="#entry-110" class="entry-link"><span class="entry-num">110.</span></a> Apply a function that prepares once, outside the loop</h3>
+<p>A function can do some work on its first arguments and hand back a function for the rest:</p>
+<pre><code class="language-haskell">-- Whether an order is from a region. It reads every customer, to know where each is.
+fromRegion :: Array Customer -&gt; Region -&gt; Order -&gt; Boolean
+fromRegion customers region =
+  let
+    regionOf = Map.fromFoldable (customers &lt;#&gt; \customer -&gt; Tuple customer.id customer.region)
+  in
+    \order -&gt; Map.lookup order.customer regionOf == Just region</code></pre>
+<p>The map is built when <code>fromRegion customers region</code> is evaluated, and the function that comes back closes over it. Whether that happens once or ten thousand times is decided where it is called:</p>
+<pre><code class="language-haskell">-- The map is built again for every order.
+Array.filter (\order -&gt; fromRegion customers region order) orders
+
+-- The map is built once.
+Array.filter (fromRegion customers region) orders
+
+-- Once, where the test is one of several.
+let
+  ours = fromRegion customers region
+in
+  Array.filter (\order -&gt; order.open &amp;&amp; ours order) orders</code></pre>
+<p>The three mean the same thing, and on a fixture of ten customers they take the same time. On real data the first costs customers times orders. Nothing warns you: the types are identical and the compiler is content.</p>
+<p>A Haskell programmer has rarely had to think about this, because GHC will usually float <code>regionOf</code> out of the lambda on its own. PureScript's compiler makes no such move. What you wrote is what runs, each time it is reached.</p>
+<p>The definition matters as much as the call. Had <code>fromRegion</code> been written with all three parameters to the left of the <code>=</code>, the map would sit inside the innermost function and no caller could share it. So the shape is load-bearing: the prepared value goes between the arguments it depends on and the lambda for the rest, and a comment should say that it is there on purpose. Halogen's <code>memoized</code> works by the same mechanism: it does its preparing when it is given the render function, which is why its documentation says to apply it that far and keep the result, and never to apply it in full inside <code>render</code>.</p>
+<p>Where the prepared value is wanted in several places, do not rely on every caller holding the function correctly. Build it once, where the data arrives, and pass <em>it</em>: a function that takes <code>Map CustomerId Region</code> cannot be made to rebuild one.</p>
+<p>See also <a href="#entry-109">entry 109</a> on bindings that are evaluated whether or not they are used, and <a href="#entry-159">entry 159</a> on why this bites hardest inside <code>render</code>.</p>
+<h3 id="entry-111"><a href="#entry-111" class="entry-link"><span class="entry-num">111.</span></a> Infinite structures do not work</h3>
 <p>PureScript's strict evaluation means there is no <code>Data.List.iterate</code> that produces values on demand. An expression like <code>iterate (_ + 1) 0</code> would attempt to build an infinite list immediately and never terminate.</p>
 <p>If you want a stream, you need an explicit lazy type (such as <code>Data.Lazy</code> or a lazy list library) or a generator pattern that produces values one at a time. Do not port Haskell idioms that rely on lazy spine evaluation — they will hang or exhaust memory.</p>
-<h3 id="entry-111"><a href="#entry-111" class="entry-link"><span class="entry-num">111.</span></a> Choose foldl for strict accumulation</h3>
+<h3 id="entry-112"><a href="#entry-112" class="entry-link"><span class="entry-num">112.</span></a> Choose foldl for strict accumulation</h3>
 <p>In Haskell, <code>foldr</code> is often preferred because laziness lets it short-circuit and work on infinite structures. In PureScript, <code>foldl</code> is the natural choice for strict left-to-right accumulation, and <code>foldr</code> should be chosen only when the algebra requires right-association (building a list, for instance).</p>
 <p>Picking the wrong fold does not produce wrong results — but it can produce unnecessary intermediate allocations. When accumulating a sum, a count, or any strict value, use <code>foldl</code>. Reserve <code>foldr</code> for cases where the combining function is non-strict in its second argument or where the result must be right-associated.</p>
-<h3 id="entry-112"><a href="#entry-112" class="entry-link"><span class="entry-num">112.</span></a> Write explicit forall</h3>
+<h3 id="entry-113"><a href="#entry-113" class="entry-link"><span class="entry-num">113.</span></a> Write explicit forall</h3>
 <p>PureScript does not silently introduce type variables. If a type signature mentions <code>a</code>, you must write <code>forall a.</code> to bring it into scope. There is no implicit universal quantification.</p>
 <pre><code class="language-haskell">-- Does not compile: `a` is not in scope.
 identity :: a -&gt; a
@@ -1901,7 +1927,7 @@ identity :: forall a. a -&gt; a
 identity x = x</code></pre>
 <p>This is one of the first surprises for Haskell programmers, where <code>identity :: a -&gt; a</code> works without ceremony. In PureScript, the explicitness is deliberate — it makes the binding site of every type variable visible, which matters more as signatures grow complex with constraints, higher-rank types, and visible type applications.</p>
 <p>When you see a compiler error about an undefined type, and the name in question is a lowercase single letter, you almost certainly forgot a <code>forall</code>.</p>
-<h3 id="entry-113"><a href="#entry-113" class="entry-link"><span class="entry-num">113.</span></a> Use &lt;&lt;&lt; for composition, not .</h3>
+<h3 id="entry-114"><a href="#entry-114" class="entry-link"><span class="entry-num">114.</span></a> Use &lt;&lt;&lt; for composition, not .</h3>
 <p>In Haskell, <code>(.)</code> is function composition. In PureScript, the dot is reserved for record access and module-qualified names. Composition uses <code>&lt;&lt;&lt;</code> (right-to-left) and <code>&gt;&gt;&gt;</code> (left-to-right).</p>
 <pre><code class="language-haskell">-- PureScript composition.
 normalise :: String -&gt; String
@@ -1910,7 +1936,7 @@ normalise = trim &lt;&lt;&lt; toLower
 -- Or, reading left-to-right:
 normalise = toLower &gt;&gt;&gt; trim</code></pre>
 <p>There is nothing more to say. The syntax is different; the concept is identical. If you find yourself writing <code>f . g</code> and getting a confusing parse error about records, this is why.</p>
-<h3 id="entry-114"><a href="#entry-114" class="entry-link"><span class="entry-num">114.</span></a> Number literals are not overloaded — and the numeric hierarchy is different</h3>
+<h3 id="entry-115"><a href="#entry-115" class="entry-link"><span class="entry-num">115.</span></a> Number literals are not overloaded — and the numeric hierarchy is different</h3>
 <p>In Haskell, <code>1</code> has type <code>Num a =&gt; a</code> — it can be an <code>Int</code>, an <code>Integer</code>, a <code>Double</code>, or any other numeric type. In PureScript, <code>1</code> is an <code>Int</code> and <code>1.0</code> is a <code>Number</code>. There is no <code>Num</code> class and no <code>fromInteger</code>.</p>
 <pre><code class="language-haskell">-- Does not compile: 1.0 is Number, not Int.
 addOne :: Int -&gt; Int
@@ -1922,7 +1948,7 @@ scale n = toNumber n * 2.5</code></pre>
 <p>This rigidity avoids an entire class of ambiguity errors that Haskell programmers know well (<code>"Ambiguous type variable 'a' arising from the literal '1'"</code>). The trade-off is that you must convert explicitly between <code>Int</code> and <code>Number</code> with <code>toNumber</code> and <code>round</code>/<code>floor</code>/<code>ceil</code>.</p>
 <p>The differences go deeper than literals. PureScript's numeric type class hierarchy — <code>Semiring</code>, <code>Ring</code>, <code>CommutativeRing</code>, <code>EuclideanRing</code>, <code>Field</code> — is more algebraically principled than Haskell's <code>Num</code>. Each class corresponds to a genuine algebraic structure with laws. <code>Semiring</code> gives you <code>(+)</code> and <code>(*)</code> with identity elements. <code>Ring</code> adds negation. <code>EuclideanRing</code> adds integer division and <code>mod</code>. <code>Field</code> adds real division. There is no grab-bag class that bundles unrelated operations together.</p>
 <p>In practice, this means: <code>(+)</code> requires <code>Semiring</code>, <code>(-)</code> requires <code>Ring</code>, <code>div</code> and <code>mod</code> require <code>EuclideanRing</code>, and <code>(/)</code> requires <code>Field</code>. When you see a constraint like <code>EuclideanRing a =&gt;</code>, you know exactly which operations are available and which algebraic laws they satisfy. The hierarchy is more to learn upfront, but it eliminates the "why does <code>Num</code> require <code>abs</code> and <code>signum</code>?" puzzlement that Haskell programmers accept as normal.</p>
-<h3 id="entry-115"><a href="#entry-115" class="entry-link"><span class="entry-num">115.</span></a> Operator sections use _, not partial application syntax</h3>
+<h3 id="entry-116"><a href="#entry-116" class="entry-link"><span class="entry-num">116.</span></a> Operator sections use _, not partial application syntax</h3>
 <p>Haskell's operator sections let you write <code>(+ 2)</code> to mean "a function that adds 2 to its argument." PureScript uses an underscore placeholder instead.</p>
 <pre><code class="language-haskell">-- PureScript operator sections.
 addTwo    = (_ + 2)
@@ -1932,7 +1958,7 @@ wrapInDiv = HH.div_ &lt;&lt;&lt; pure
 -- This does NOT work:
 addTwo = (+ 2)  -- parse error</code></pre>
 <p>The underscore syntax is more general than Haskell's: it works uniformly for both left and right sections and extends to record access (<code>_.name</code>) and function application (<code>f _ 3</code>). The price is two extra characters. The benefit is that the section is never ambiguous — you can always see which argument is missing.</p>
-<h3 id="entry-116"><a href="#entry-116" class="entry-link"><span class="entry-num">116.</span></a> Ensure stack safety with tailRecM</h3>
+<h3 id="entry-117"><a href="#entry-117" class="entry-link"><span class="entry-num">117.</span></a> Ensure stack safety with tailRecM</h3>
 <p>In Haskell, monadic recursion is stack-safe by default because laziness defers the frames. PureScript is strict. A recursive monadic computation that recurs a thousand times will build a thousand stack frames and may overflow.</p>
 <pre><code class="language-haskell">-- Unsafe: each iteration adds a stack frame.
 countDown :: Int -&gt; Effect Unit
@@ -1952,7 +1978,7 @@ countDown = tailRecM go
     pure (Loop (n - 1))</code></pre>
 <p>The <code>MonadRec</code> class and <code>tailRecM</code> provide a trampolining mechanism: instead of recursing directly, you return <code>Loop</code> to continue or <code>Done</code> to finish. The runtime drives the loop without growing the stack.</p>
 <p>This matters whenever your recursion depth is proportional to data size rather than code structure. A three-branch case expression is fine. A fold over ten thousand elements needs <code>tailRecM</code> or one of the library combinators (<code>foldRecM</code>, <code>whileM</code>) that use it internally. If you are porting Haskell code that uses <code>forever</code> or deep <code>&gt;&gt;=</code> chains, this is the first thing to check.</p>
-<h3 id="entry-117"><a href="#entry-117" class="entry-link"><span class="entry-num">117.</span></a> Mutual recursion defeats TCO</h3>
+<h3 id="entry-118"><a href="#entry-118" class="entry-link"><span class="entry-num">118.</span></a> Mutual recursion defeats TCO</h3>
 <p>The PureScript compiler performs tail-call optimisation on self-recursive functions — a function that calls itself in tail position becomes a JavaScript <code>while</code> loop. But if function <code>A</code> calls function <code>B</code> which calls function <code>A</code>, neither is self-recursive, and no optimisation occurs.</p>
 <pre><code class="language-haskell">-- No TCO: mutual recursion builds stack frames.
 isEven :: Int -&gt; Boolean
@@ -1971,7 +1997,7 @@ isEven = go true
   go acc n = go (not acc) (n - 1)</code></pre>
 <p>The general technique is to merge the mutually recursive functions into one function with a tag parameter (here, the boolean accumulator) that distinguishes what was formerly a call to <code>isEven</code> from a call to <code>isOdd</code>. The result is a single self-recursive function the compiler can optimise.</p>
 <p>For more complex cases where fusion is awkward, <code>tailRecM</code> (<a href="#entry-18">entry 18</a>) works as well: represent the choice of "which function to call next" as part of the <code>Loop</code> value.</p>
-<h3 id="entry-118"><a href="#entry-118" class="entry-link"><span class="entry-num">118.</span></a> Phantom types and smart constructors replace most GADTs [Haskell]</h3>
+<h3 id="entry-119"><a href="#entry-119" class="entry-link"><span class="entry-num">119.</span></a> Phantom types and smart constructors replace most GADTs [Haskell]</h3>
 <p>Haskell programmers arriving in PureScript quickly notice the absence of GADTs. The instinct is to reach for elaborate type-class encodings that simulate them. In most cases, a phantom type parameter with smart constructors does the job — compiles faster, produces better error messages, and can be read by a colleague who has not studied the Hasochism paper.</p>
 <p>In Haskell you might write:</p>
 <pre><code class="language-haskell">data Expr a where
@@ -1989,7 +2015,7 @@ litBool = LitBool
 add :: Expr Int -&gt; Expr Int -&gt; Expr Int
 add = Add</code></pre>
 <p>The phantom parameter does not appear in the data constructors, but the smart constructors enforce the relationship. Pattern matching still requires care — you are trading a compiler guarantee for a module-boundary discipline — but for most DSLs this is sufficient.</p>
-<h3 id="entry-119"><a href="#entry-119" class="entry-link"><span class="entry-num">119.</span></a> Use continuation-passing style to encode existential types [Haskell]</h3>
+<h3 id="entry-120"><a href="#entry-120" class="entry-link"><span class="entry-num">120.</span></a> Use continuation-passing style to encode existential types [Haskell]</h3>
 <p>If you hit a wall trying to express existential types in PureScript, this is the entry to bookmark. The technique is worth learning once — but you may not need it on day one.</p>
 <p>The problem: Haskell's <code>ExistentialQuantification</code> or GADTs let you write <code>data SomeShow = forall a. Show a =&gt; SomeShow a</code> — a type that hides the concrete type while retaining a constraint. PureScript does not have this syntax. If you need a heterogeneous collection or a type that erases its concrete representation while preserving a constraint, the idiomatic alternative uses rank-2 types in an encoding known as continuation-passing style (CPS).</p>
 <p><strong>The technique in detail.</strong> In continuation-passing style, instead of returning a result directly, a function takes an extra argument — a <em>continuation</em> — that says what to do with the result. The function calls the continuation instead of returning. This indirection is the key to the encoding: you never store the hidden value directly. Instead, you store a function that accepts a handler (the continuation) and applies it to the hidden value internally.</p>
@@ -2008,7 +2034,7 @@ sumHidden (SomeFoldable run) = run \fa -&gt; foldl (+) 0 fa
 -- `fa` could be an Array, a List, or a Set — the caller never finds out.</code></pre>
 <p>No <code>unsafeCoerce</code>, no <code>Foreign</code>, no runtime tags. The rank-2 type does the work. The compiler guarantees that the concrete type cannot leak.</p>
 <p>When you need a heterogeneous collection — "a list of things that can each be folded, but with different concrete container types" — this is the PureScript answer. The pattern is worth learning once; it appears throughout the ecosystem.</p>
-<h3 id="entry-120"><a href="#entry-120" class="entry-link"><span class="entry-num">120.</span></a> Use sum types directly for typed command/message patterns [Haskell]</h3>
+<h3 id="entry-121"><a href="#entry-121" class="entry-link"><span class="entry-num">121.</span></a> Use sum types directly for typed command/message patterns [Haskell]</h3>
 <p>When you want different payload types for different commands — <code>Command Insert</code> carrying an <code>InsertPayload</code>, <code>Command Delete</code> carrying a <code>DeletePayload</code> — the Haskell instinct is to index the command type by a phantom and use GADT matching to eliminate it. In PureScript, use a plain sum type:</p>
 <pre><code class="language-haskell">data Command
   = Insert InsertPayload
@@ -2016,7 +2042,7 @@ sumHidden (SomeFoldable run) = run \fa -&gt; foldl (+) 0 fa
   | Update UpdatePayload</code></pre>
 <p>No phantom parameter, no type-level tag, no class instances to recover the payload type. The sum type is total, exhaustive, and obvious. Pattern matching gives you the payload directly, and the compiler ensures you handle every case.</p>
 <p>The general principle: when the simpler encoding covers your use case, prefer it. PureScript's sum types are expressive enough for most command and message patterns, and the directness pays off in readability and error messages. If you have used GADTs for this in Haskell, the plain sum type may feel like a step down — but the loss is smaller than it appears, and the gain in simplicity is immediate.</p>
-<h3 id="entry-121"><a href="#entry-121" class="entry-link"><span class="entry-num">121.</span></a> Derived Ord for records compares fields in alphabetical label order</h3>
+<h3 id="entry-122"><a href="#entry-122" class="entry-link"><span class="entry-num">122.</span></a> Derived Ord for records compares fields in alphabetical label order</h3>
 <p>When the compiler derives an <code>Ord</code> instance for a record type, it compares fields in alphabetical order by label name — not in the order they appear in the declaration.</p>
 <pre><code class="language-haskell">type Person = { zipCode :: String, age :: Int, name :: String }
 
@@ -2025,7 +2051,7 @@ derive instance Ord Person
 -- NOT by: zipCode, then age, then name.</code></pre>
 <p>This is consistent with PureScript's treatment of records as row types, where label order is semantic, not syntactic. But it surprises programmers who expect declaration order to matter, particularly those coming from Haskell where field order in a <code>data</code> declaration determines derived comparison order.</p>
 <p>If you need a specific comparison order — compare by age first, then by name — write the instance by hand. Do not rely on renaming fields to sort alphabetically into your preferred order; that is a maintenance trap waiting for the next person who adds a field. (jpvillaisaza)</p>
-<h3 id="entry-122"><a href="#entry-122" class="entry-link"><span class="entry-num">122.</span></a> Boolean operations (||, &amp;&amp;) are non-strict — an exception to PureScript's strict semantics</h3>
+<h3 id="entry-123"><a href="#entry-123" class="entry-link"><span class="entry-num">123.</span></a> Boolean operations (||, &amp;&amp;) are non-strict — an exception to PureScript's strict semantics</h3>
 <p><a href="#entry-8">Entry 8</a> establishes that PureScript is strict. Boolean <code>||</code> and <code>&amp;&amp;</code> are the exception: the compiler implements short-circuit evaluation for <code>Boolean</code>'s <code>HeytingAlgebra</code> instance. <code>false &amp;&amp; expensiveCheck</code> does not evaluate <code>expensiveCheck</code>.</p>
 <pre><code class="language-haskell">-- Short-circuits: the second condition is not evaluated.
 isValid :: User -&gt; Boolean
@@ -2040,7 +2066,7 @@ bothTrue x y = x &amp;&amp; y
 <section id="sec-10">
 <h2><a href="#sec-10">X. PureScript compiles to more than JavaScript</a></h2>
 <p>The JavaScript backend is the most mature and widely used, but PureScript also targets Erlang, Python, Lua, and other platforms. Advice that assumes JavaScript — 'use Array for performance', 'the FFI is a .js file' — may not transfer. The entries here remind you to think about the language, not just one backend.</p>
-<h3 id="entry-123"><a href="#entry-123" class="entry-link"><span class="entry-num">123.</span></a> Note runtime environment assumptions in your README</h3>
+<h3 id="entry-124"><a href="#entry-124" class="entry-link"><span class="entry-num">124.</span></a> Note runtime environment assumptions in your README</h3>
 <p>A PureScript library that calls <code>process.argv</code> will fail silently in the browser. A library that calls <code>document.querySelector</code> will crash in Node. These are not type errors — the compiler cannot catch them.</p>
 <p>If your library assumes a specific runtime environment, say so in the first paragraph of the README. Not in a "Compatibility" section that the reader scrolls past. Not in a footnote. At the top.</p>
 <pre><code class="language-markdown"># purescript-node-streams
@@ -2049,7 +2075,7 @@ Node.js bindings for readable and writable streams.
 
 **This library requires a Node.js runtime.** It will not work in browsers or other JavaScript environments.</code></pre>
 <p>A consumer who installs your library for the wrong platform gets cryptic FFI errors — <code>TypeError: Cannot read property 'createReadStream' of undefined</code> — not a helpful message. The README is the only firewall you have. (Official Style Guide)</p>
-<h3 id="entry-124"><a href="#entry-124" class="entry-link"><span class="entry-num">124.</span></a> PureScript is industrially focused, not a PL research vehicle</h3>
+<h3 id="entry-125"><a href="#entry-125" class="entry-link"><span class="entry-num">125.</span></a> PureScript is industrially focused, not a PL research vehicle</h3>
 <p>PureScript is a language designed for building software, not for exploring the frontiers of type theory. This is a deliberate choice with practical consequences.</p>
 <p>Stability is a high priority. Features that require large-scale breaking changes across the ecosystem are unlikely to be accepted, regardless of their theoretical merit. The language prefers fewer, more powerful features to many special-purpose ones. If a need can be addressed downstream of the compiler — in a library, a code generator, a build tool — it probably should be.</p>
 <p>This means some features that PureScript <em>could</em> have, it chooses not to. Dependent types, linear types, effect rows — these are active areas of PL research, and PureScript's governance has consistently prioritised the working programmer over the language enthusiast. The language is expressive enough to build complex systems and simple enough to onboard working developers.</p>
@@ -2058,7 +2084,7 @@ Node.js bindings for readable and writable streams.
 <section id="sec-11">
 <h2><a href="#sec-11">XI. Parsing, codecs, and round-tripping</a></h2>
 <p>Data enters your program as untyped bytes and leaves as untyped bytes. The transformation between external representation and internal types should happen at the boundary, happen once, and be verifiable. Bidirectional codecs, parser combinators, and optics are the tools for this work.</p>
-<h3 id="entry-125"><a href="#entry-125" class="entry-link"><span class="entry-num">125.</span></a> Use purescript-parsing for structured parsing, not regex</h3>
+<h3 id="entry-126"><a href="#entry-126" class="entry-link"><span class="entry-num">126.</span></a> Use purescript-parsing for structured parsing, not regex</h3>
 <p>A regular expression can validate a pattern. A parser combinator can extract structure, report precise error positions, and compose with other parsers.</p>
 <pre><code class="language-haskell">-- Regex: validates shape but extracts nothing typed
 isValidDate :: String -&gt; Boolean
@@ -2077,7 +2103,7 @@ dateParser = do
     Just d  -&gt; pure d</code></pre>
 <p>The parser version is longer but does more: it produces a <code>Date</code>, not a <code>Boolean</code>. It rejects <code>2024-13-45</code> where the regex accepts it. And it composes — you can embed <code>dateParser</code> inside a larger parser for log lines, CSV rows, or configuration files without rewriting anything.</p>
 <p>Use regex for quick guards at the boundary — "does this look like an email?" Use <code>purescript-parsing</code> when you need to turn text into data.</p>
-<h3 id="entry-126"><a href="#entry-126" class="entry-link"><span class="entry-num">126.</span></a> Use codec for JSON, not hand-written decoders</h3>
+<h3 id="entry-127"><a href="#entry-127" class="entry-link"><span class="entry-num">127.</span></a> Use codec for JSON, not hand-written decoders</h3>
 <p>A hand-written <code>EncodeJson</code> instance and a hand-written <code>DecodeJson</code> instance are two independent pieces of code that must agree on field names, nesting structure, and handling of optional values. They will disagree eventually.</p>
 <p><code>purescript-codec-argonaut</code> defines a single bidirectional codec that handles both directions:</p>
 <pre><code class="language-haskell">import Data.Codec.Argonaut as CA
@@ -2091,7 +2117,7 @@ userCodec = CA.object "User" $ CAR.record
   }</code></pre>
 <p>The codec is the single source of truth. If it encodes a field as <code>"name"</code>, it decodes from <code>"name"</code>. Roundtripping is guaranteed by construction, not by the discipline of two separate authors (or the same author on two different days).</p>
 <p>When you need custom handling — a sum type encoded as a tagged string, a date encoded as ISO 8601 — you write a codec for that type once, and it composes into every record and array codec that uses it.</p>
-<h3 id="entry-127"><a href="#entry-127" class="entry-link"><span class="entry-num">127.</span></a> Decode at the boundary, work with types internally</h3>
+<h3 id="entry-128"><a href="#entry-128" class="entry-link"><span class="entry-num">128.</span></a> Decode at the boundary, work with types internally</h3>
 <p>JSON, Foreign values, URL query parameters, and localStorage strings are external representations. They belong at the edge of your application — the point where data enters or leaves. Inside the boundary, everything should be typed.</p>
 <pre><code class="language-haskell">-- At the boundary: decode once
 fetchTasks :: Aff (Either JsonDecodeError (Array Task))
@@ -2105,7 +2131,7 @@ filterOverdue tasks now = filter (\t -&gt; t.due &lt; now) tasks</code></pre>
 <p>If <code>filterOverdue</code> took <code>Json</code> and decoded internally, you would be decoding the same payload every time it was called, handling decode errors in a function that has nothing to say about malformed JSON, and hiding the fact that the real dependency is on <code>Task</code>, not <code>Json</code>.</p>
 <p>Push the parse to the outermost layer. If a function three levels deep needs to decode JSON, the boundary is in the wrong place.</p>
 <p><strong>A pragmatic exception.</strong> For very large JSON payloads on JavaScript backends, full decoding into PureScript types can carry a real performance cost. In these cases, you might pragmatically skip full parsing — accessing fields directly from the raw JSON via FFI or <code>Foreign</code> — and accept the runtime risk. If you do this, treat it as a conscious, documented decision: comment why you are bypassing the codec, which fields you are accessing unsafely, and what breaks if the shape changes. This is a performance escape hatch, not a default.</p>
-<h3 id="entry-128"><a href="#entry-128" class="entry-link"><span class="entry-num">128.</span></a> JSON codecs should be values, not type class instances</h3>
+<h3 id="entry-129"><a href="#entry-129" class="entry-link"><span class="entry-num">129.</span></a> JSON codecs should be values, not type class instances</h3>
 <p>The <code>EncodeJson</code> and <code>DecodeJson</code> type classes from <code>argonaut</code> are convenient — <code>encodeJson myValue</code> picks up the instance automatically. But this convenience has costs that grow with your codebase.</p>
 <p>First, orphan-instance pressure. If your type is defined in one package and your encoding strategy in another, you either create orphan instances or couple your domain types to a serialisation library. Second, invisibility. When encoding is implicit, the reader cannot tell which encoding is in use without chasing the instance chain. Third, inflexibility. A type can have only one instance, but real systems often need multiple encodings — one for the API, one for the database, one for logging.</p>
 <pre><code class="language-haskell">-- Codec value: explicit, composable, bidirectional.
@@ -2121,7 +2147,7 @@ userApiCodec :: JsonCodec User    -- for the REST API
 userLogCodec :: JsonCodec User    -- for structured logs, omitting PII</code></pre>
 <p><code>purescript-codec-argonaut</code> gives you bidirectional codec values that are explicit at every call site, composable via ordinary function composition, and guarantee that encode and decode agree by construction. (Gary Burgess)</p>
 <p>See also <a href="#entry-103">entry 103</a> on not using <code>show</code> for serialisation — the same principle of making encoding decisions visible and deliberate.</p>
-<h3 id="entry-129"><a href="#entry-129" class="entry-link"><span class="entry-num">129.</span></a> Optics: a lens is a getter and a setter that agree</h3>
+<h3 id="entry-130"><a href="#entry-130" class="entry-link"><span class="entry-num">130.</span></a> Optics: a lens is a getter and a setter that agree</h3>
 <p>If you find yourself writing paired functions — <code>getField</code> and <code>setField</code>, or <code>readNested</code> and <code>updateNested</code> — you have half a lens. The <code>profunctor-lenses</code> library gives you composable access paths into nested structures, and the two halves are guaranteed to agree because they are one value, not two.</p>
 <pre><code class="language-haskell">-- Without optics: manual nesting.
 updateCity :: String -&gt; Company -&gt; Company
@@ -2140,7 +2166,7 @@ updateCity = set _city</code></pre>
 <section id="sec-12">
 <h2><a href="#sec-12">XII. Omit needless code</a></h2>
 <p>Strunk and White's most famous rule is 'Omit needless words.' The same principle applies to code. Every unnecessary binding, redundant pattern, or verbose combinator chain is a distraction from the intent. PureScript's concise syntax rewards brevity — use it.</p>
-<h3 id="entry-130"><a href="#entry-130" class="entry-link"><span class="entry-num">130.</span></a> Do not name a value you immediately pass to one function</h3>
+<h3 id="entry-131"><a href="#entry-131" class="entry-link"><span class="entry-num">131.</span></a> Do not name a value you immediately pass to one function</h3>
 <p>A <code>let</code> binding is documentation. It says: "this intermediate value has a role worth naming, or it will be used more than once." When neither is true, the binding is clutter.</p>
 <p class="code-label">Prefer:</p>
 <pre><code class="language-haskell">do
@@ -2153,12 +2179,12 @@ updateCity = set _city</code></pre>
   log name</code></pre>
 <p>The binding <code>name</code> exists for one line. It is consumed immediately and never referenced again. The reader must track it anyway — scanning ahead to confirm it is not used a second time, checking that it means what they think it means. Passing <code>user.name</code> directly eliminates this overhead.</p>
 <p>This does not apply when the name genuinely clarifies intent. <code>let cutoff = 0.5</code> is fine even if used once, because <code>cutoff</code> tells the reader something that <code>0.5</code> does not. The test is not "how many times is it used?" but "does the name add information?"</p>
-<h3 id="entry-131"><a href="#entry-131" class="entry-link"><span class="entry-num">131.</span></a> The principle, stated</h3>
+<h3 id="entry-132"><a href="#entry-132" class="entry-link"><span class="entry-num">132.</span></a> The principle, stated</h3>
 <p>Naming a value is a promise that the name matters. Every binding asks the reader to remember it, track its scope, and consider whether it will appear again. In a language with good syntax for anonymous operations — lambda-case, record-update wildcards, accessor shorthand, point-free composition — many of these names are unnecessary. They exist not because the author chose them but because the author did not notice they could be omitted. The discipline is not to write the shortest code, but to write code where every name earns its place. When the structure of the expression already tells you what is happening — when position, type, and context are sufficient — let the syntax speak and keep the namespace clean. Omit needless names.</p>
 </section>
 <section id="sec-13">
 <h2><a href="#sec-13">XVI. Miscellany</a></h2>
-<h3 id="entry-132"><a href="#entry-132" class="entry-link"><span class="entry-num">132.</span></a> Sometimes you just need a let</h3>
+<h3 id="entry-133"><a href="#entry-133" class="entry-link"><span class="entry-num">133.</span></a> Sometimes you just need a let</h3>
 <p>If the compiler is telling you something needs to be <code>pure</code> because it is in a <code>do</code> block, consider whether it might only need a <code>let</code>. Beginners often reach for <code>x &lt;- pure (f y)</code> because everything else in the block uses <code>&lt;-</code> and a plain declaration seems to require it. It does not — <code>let</code> works directly inside <code>do</code> blocks for pure bindings.</p>
 <p class="code-label">Prefer:</p>
 <pre><code class="language-haskell">do
@@ -2171,7 +2197,7 @@ updateCity = set _city</code></pre>
   parsed &lt;- pure (parseResponse response)
   saveToCache parsed</code></pre>
 <p>Every <code>&lt;-</code> in a <code>do</code> block signals "this is where an effect happens." <code>let</code> says what it is: a pure binding. The reader does not need to look inside the parentheses to confirm that nothing effectful is going on.</p>
-<h3 id="entry-133"><a href="#entry-133" class="entry-link"><span class="entry-num">133.</span></a> Avoid explicit recursion; use higher-order functions</h3>
+<h3 id="entry-134"><a href="#entry-134" class="entry-link"><span class="entry-num">134.</span></a> Avoid explicit recursion; use higher-order functions</h3>
 <p>Most recursive patterns over data structures are already captured by standard combinators: <code>map</code>, <code>filter</code>, <code>foldl</code>, <code>foldr</code>, <code>traverse</code>, <code>unfold</code>, <code>mapAccumL</code>. Explicit recursion is harder to read, easier to get wrong, and — in a strict language — liable to blow the stack.</p>
 <pre><code class="language-haskell">-- Higher-order: intent is visible, stack safety is inherited.
 sumPositive :: Array Int -&gt; Int
@@ -2187,12 +2213,12 @@ sumPositive = go 0
       if head &gt; 0 then go (acc + head) tail
       else go acc tail</code></pre>
 <p>Reach for explicit recursion only when no standard combinator fits — tree traversals with complex accumulation, interleaved effects with early termination, or algorithms where the recursive structure is the point. When you do write explicit recursion, use <code>tailRecM</code> or the <code>MonadRec</code> class to guarantee stack safety.</p>
-<h3 id="entry-134"><a href="#entry-134" class="entry-link"><span class="entry-num">134.</span></a> Write the simplest code that the types permit</h3>
+<h3 id="entry-135"><a href="#entry-135" class="entry-link"><span class="entry-num">135.</span></a> Write the simplest code that the types permit</h3>
 <p>If the compiler accepts your code and the meaning is clear to a reader, the code is good enough. Do not add type-level machinery to enforce an invariant the code already maintains. Do not abstract over a pattern that occurs once. Do not reach for a monad transformer when a function argument will do.</p>
 <p>Simplicity in PureScript is not simplicity in JavaScript. A sum type with four constructors, a <code>newtype</code> with a smart constructor, an <code>ado</code> block that validates five fields — these are precision, not complexity.</p>
 <p>The temptation runs the other direction. PureScript offers enough abstraction machinery to build cathedrals. But generality that serves no current need is speculation, and speculation has a carrying cost: every reader must understand the abstraction to understand the code.</p>
 <p>Write a concrete function. When a second use case appears, extract the commonality. When a third appears, consider a type class. The simplest code that the types permit is the least sophisticated code that still captures every distinction the problem demands.</p>
-<h3 id="entry-135"><a href="#entry-135" class="entry-link"><span class="entry-num">135.</span></a> Use $ and # to reduce parentheses, but do not chain excessively</h3>
+<h3 id="entry-136"><a href="#entry-136" class="entry-link"><span class="entry-num">136.</span></a> Use $ and # to reduce parentheses, but do not chain excessively</h3>
 <p><code>$</code> (apply) and <code>#</code> (pipe) exist to reduce nested parentheses. One or two applications improve readability. A long chain trades one problem for another.</p>
 <pre><code class="language-haskell">-- Good: one $ eliminates a nesting level.
 Map.lookup key $ Map.fromFoldable pairs
@@ -2204,11 +2230,11 @@ pairs # Map.fromFoldable # Map.lookup key
 f $ g $ h $ i $ j $ k x</code></pre>
 <p>For pipelines longer than two or three steps, use <code>&gt;&gt;&gt;</code> composition with a named function, or break the chain into <code>let</code> bindings. The goal is to reduce the reader's working memory, not to demonstrate that parentheses are unnecessary.</p>
 <p><code>$</code> reads right to left; <code>#</code> reads left to right. Within a codebase, pick a prevailing direction and stay consistent. Mixing the two in a single expression is almost always confusing.</p>
-<h3 id="entry-136"><a href="#entry-136" class="entry-link"><span class="entry-num">136.</span></a> Avoid dead code and commented-out blocks</h3>
+<h3 id="entry-137"><a href="#entry-137" class="entry-link"><span class="entry-num">137.</span></a> Avoid dead code and commented-out blocks</h3>
 <p>Delete what you do not use. Version control remembers what you have deleted; your codebase should not.</p>
 <p>Commented-out code is a trap. It rots faster than live code because the compiler never checks it. When dependencies change, module names shift, or type signatures evolve, the commented block falls silently out of sync. A reader encountering it cannot know whether it is a plan, a memory, a debugging aid, or an oversight. In every case, it is noise.</p>
 <p>The same applies to unused imports, unreachable branches, and functions that nothing calls. Each is a false signal — an assertion that this code matters when it does not. Remove it. If you need it again, <code>git log</code> is a better archive than a comment.</p>
-<h3 id="entry-137"><a href="#entry-137" class="entry-link"><span class="entry-num">137.</span></a> Use purs-tidy and do not fight it</h3>
+<h3 id="entry-138"><a href="#entry-138" class="entry-link"><span class="entry-num">138.</span></a> Use purs-tidy and do not fight it</h3>
 <p><code>purs-tidy</code> is the community formatter for PureScript. Run it. Configure your editor to run it on save. Do not manually adjust its output.</p>
 <p>Consistent formatting across the ecosystem means you can read anyone's code without adjusting to their whitespace preferences, open a pull request without noise from reformatting, and focus code review on substance rather than style. The specific choices <code>purs-tidy</code> makes are less important than the fact that everyone makes the same ones.</p>
 <p>If you disagree with a formatting decision, consider whether the disagreement is worth the cost of divergence. It almost never is.</p>
@@ -2216,13 +2242,13 @@ f $ g $ h $ i $ j $ k x</code></pre>
 <section id="sec-14">
 <h2><a href="#sec-14">XIII. The build</a></h2>
 <p>Spago is PureScript's build tool and package manager. It is opinionated about project structure and dependency management, and working with those opinions — rather than against them — saves time and frustration.</p>
-<h3 id="entry-138"><a href="#entry-138" class="entry-link"><span class="entry-num">138.</span></a> Use a package set for reproducible builds</h3>
+<h3 id="entry-139"><a href="#entry-139" class="entry-link"><span class="entry-num">139.</span></a> Use a package set for reproducible builds</h3>
 <p>A <em>package set</em> is a fixed snapshot of the registry — a known-good collection of packages at specific versions, tested together. Most projects should use one.</p>
 <pre><code class="language-yaml">workspace:
   packageSet:
     registry: 63.2.0</code></pre>
 <p>Every developer and CI run resolves to the same versions. If a package was published after your snapshot, it does not exist as far as Spago is concerned — bump the registry version or add the package to <code>extraPackages</code>.</p>
-<h3 id="entry-139"><a href="#entry-139" class="entry-link"><span class="entry-num">139.</span></a> Use the solver when the package set is not enough</h3>
+<h3 id="entry-140"><a href="#entry-140" class="entry-link"><span class="entry-num">140.</span></a> Use the solver when the package set is not enough</h3>
 <p>The <em>solver</em> resolves version ranges dynamically, like npm or Cargo, finding versions that satisfy all constraints. It activates when you add <code>extraPackages</code> to your workspace.</p>
 <pre><code class="language-yaml">workspace:
   packageSet:
@@ -2233,7 +2259,7 @@ f $ g $ h $ i $ j $ k x</code></pre>
       ref: main</code></pre>
 <p>The solver gives flexibility — you can use packages or versions not in the set. The trade-off is that resolution is no longer fully deterministic from the package set alone; the lock file becomes essential for reproducibility.</p>
 <p>The most common source of "package not found" errors is confusion about which mode is active. If you are on a package set and a package is missing, either bump the registry version or add the package to <code>extraPackages</code>.</p>
-<h3 id="entry-140"><a href="#entry-140" class="entry-link"><span class="entry-num">140.</span></a> Use workspace.extraPackages for local and unpublished dependencies</h3>
+<h3 id="entry-141"><a href="#entry-141" class="entry-link"><span class="entry-num">141.</span></a> Use workspace.extraPackages for local and unpublished dependencies</h3>
 <p>When you depend on a local checkout, a git repository, or a package not yet in the registry, add it under <code>workspace.extraPackages</code> in your root <code>spago.yaml</code>. Do not hack the package set, symlink directories into <code>.spago</code>, or copy source files into your tree.</p>
 <pre><code class="language-yaml">workspace:
   packageSet:
@@ -2250,7 +2276,7 @@ f $ g $ h $ i $ j $ k x</code></pre>
       subdir: lib</code></pre>
 <p>The <code>path:</code> form is for local directories — monorepo siblings, packages under active development, forks with local patches. The <code>git:</code> form is for remote repositories pinned to a ref. Both integrate cleanly with the lock file and dependency resolution. Both are visible in one place, not scattered across shell scripts or build hacks.</p>
 <p>When the package is eventually published to the registry and appears in a package set you adopt, remove the <code>extraPackages</code> entry. The override has served its purpose.</p>
-<h3 id="entry-141"><a href="#entry-141" class="entry-link"><span class="entry-num">141.</span></a> Keep spago.yaml minimal and let the lock file do its job</h3>
+<h3 id="entry-142"><a href="#entry-142" class="entry-link"><span class="entry-num">142.</span></a> Keep spago.yaml minimal and let the lock file do its job</h3>
 <p><code>spago.yaml</code> declares your intent: which packages you depend on, which version ranges you accept, which registry snapshot you use. <code>spago.lock</code> records what was actually resolved: exact versions, exact hashes, the full dependency tree.</p>
 <pre><code class="language-yaml"># spago.yaml — declare intent:
 package:
@@ -2261,7 +2287,7 @@ package:
     - argonaut-codecs</code></pre>
 <p>Check in the lock file. Do not pin exact versions in <code>spago.yaml</code> unless you have a specific, documented reason — that is the lock file's job. Pinning versions in <code>spago.yaml</code> defeats the flexibility of range resolution and creates two sources of truth about which version is in use.</p>
 <p>When you run <code>spago install</code>, Spago resolves dependencies and updates the lock file. When a colleague clones the repo and runs <code>spago build</code>, the lock file ensures they get the same versions you did. This is the same contract as <code>package-lock.json</code> or <code>Cargo.lock</code>. Trust it.</p>
-<h3 id="entry-142"><a href="#entry-142" class="entry-link"><span class="entry-num">142.</span></a> Spago supports monorepo workspaces</h3>
+<h3 id="entry-143"><a href="#entry-143" class="entry-link"><span class="entry-num">143.</span></a> Spago supports monorepo workspaces</h3>
 <p>If you are developing tightly coupled packages — a library and the application that uses it, or a family of related libraries — Spago's workspace feature lets you manage them in a single repository. A root <code>spago.yaml</code> defines the workspace — the package set, extra packages, and shared configuration. Sub-directories each have their own <code>spago.yaml</code> with a <code>package:</code> stanza declaring their name, dependencies, and source globs.</p>
 <pre><code class="language-yaml"># Root spago.yaml
 workspace:
@@ -2280,7 +2306,7 @@ package:
     license: MIT</code></pre>
 <p>Each package can depend on its siblings by name, and Spago resolves the internal dependency graph. You get one lock file, one package set, and a single <code>spago build</code> that builds everything.</p>
 <p>This is one option for organising multi-package projects. Separate repositories with their own package sets and CI pipelines are a reasonable alternative, especially when packages have independent release cycles and maintainers. The workspace approach works well when packages evolve together and you want to test cross-cutting changes in a single commit.</p>
-<h3 id="entry-143"><a href="#entry-143" class="entry-link"><span class="entry-num">143.</span></a> spago bundle vs spago build: know the difference</h3>
+<h3 id="entry-144"><a href="#entry-144" class="entry-link"><span class="entry-num">144.</span></a> spago bundle vs spago build: know the difference</h3>
 <p><code>spago build</code> compiles PureScript source to ES modules in the <code>output/</code> directory. Each PureScript module becomes a directory with an <code>index.js</code> file. This is sufficient for libraries, for Node applications that can consume ES module imports, and for any downstream tool that handles bundling itself.</p>
 <p><code>spago bundle</code> does everything <code>spago build</code> does and then runs esbuild to produce a single JavaScript file — a bundle suitable for loading in a browser via a <code>&lt;script&gt;</code> tag, or for deploying as a single-file Node script.</p>
 <pre><code class="language-yaml"># spago.yaml bundle configuration for a browser app:
@@ -2291,7 +2317,7 @@ package:
     outfile: dist/bundle.js
     platform: browser</code></pre>
 <p>If your HTML loads <code>bundle.js</code>, you need <code>spago bundle</code>. If you are writing a library consumed by other PureScript packages, <code>spago build</code> is sufficient and <code>spago bundle</code> is unnecessary. Getting this wrong produces either "module not found" errors in the browser (because the browser cannot resolve ES module imports from <code>output/</code>) or an unnecessarily large bundle in Node (because esbuild inlined dependencies you did not need to inline).</p>
-<h3 id="entry-144"><a href="#entry-144" class="entry-link"><span class="entry-num">144.</span></a> Browser bundles need platform: browser</h3>
+<h3 id="entry-145"><a href="#entry-145" class="entry-link"><span class="entry-num">145.</span></a> Browser bundles need platform: browser</h3>
 <p>When bundling for the browser, your <code>spago.yaml</code> bundle configuration must include <code>platform: browser</code>. Without it, esbuild defaults to the Node platform and may leave in Node-specific imports — <code>fs</code>, <code>path</code>, <code>process</code>, <code>buffer</code> — that do not exist in the browser.</p>
 <pre><code class="language-yaml"># Correct:
 package:
@@ -2306,7 +2332,7 @@ package:
     module: Main
     outfile: dist/app.js</code></pre>
 <p>The resulting error is often cryptic: a <code>ReferenceError: process is not defined</code> or <code>require is not a function</code> at runtime, not at build time. You stare at your PureScript source looking for the Node dependency and find nothing, because the import was introduced by a transitive JavaScript dependency that esbuild chose not to polyfill. The fix is one line in the config.</p>
-<h3 id="entry-145"><a href="#entry-145" class="entry-link"><span class="entry-num">145.</span></a> Set bundle.module to your entry point</h3>
+<h3 id="entry-146"><a href="#entry-146" class="entry-link"><span class="entry-num">146.</span></a> Set bundle.module to your entry point</h3>
 <p><code>spago bundle</code> needs to know which module contains your application's <code>main</code> function. Set <code>bundle.module</code> in your <code>spago.yaml</code>:</p>
 <pre><code class="language-yaml">package:
   bundle:
@@ -2315,7 +2341,7 @@ package:
     platform: browser</code></pre>
 <p>If omitted, the bundler may produce an empty file, a file that defines modules but never calls <code>main</code>, or an error that does not clearly indicate the problem. The fix is always the same: tell the bundler where to start.</p>
 <p>This is especially easy to overlook in monorepo setups where each package has its own entry point. Each package that produces a bundle needs its own <code>bundle.module</code> declaration.</p>
-<h3 id="entry-146"><a href="#entry-146" class="entry-link"><span class="entry-num">146.</span></a> Do not import from output/ in your source</h3>
+<h3 id="entry-147"><a href="#entry-147" class="entry-link"><span class="entry-num">147.</span></a> Do not import from output/ in your source</h3>
 <p>The <code>output/</code> directory is a build artifact generated by the PureScript compiler. It is not part of your source tree.</p>
 <pre><code class="language-haskell">-- Do not do this:
 foreign import myHelper :: forall a. a -&gt; Effect Unit
@@ -2326,21 +2352,21 @@ foreign import myHelper :: forall a. a -&gt; Effect Unit
 import Other.Module (someFunction)</code></pre>
 <p>Importing from <code>output/</code> in your PureScript source or FFI files creates a circular dependency between the build system and your code. The <code>output/</code> directory may not exist yet when the compiler first runs. Its internal structure is a compiler implementation detail that may change between PureScript versions. And it defeats incremental compilation, because changes to one module now invalidate another through a path the compiler does not track.</p>
 <p>Use PureScript imports for PureScript dependencies. If you need to call JavaScript, use the FFI mechanism — a <code>.js</code> file alongside your <code>.purs</code> file. Let the compiler and bundler resolve the paths.</p>
-<h3 id="entry-147"><a href="#entry-147" class="entry-link"><span class="entry-num">147.</span></a> Clear output/ when things make no sense</h3>
+<h3 id="entry-148"><a href="#entry-148" class="entry-link"><span class="entry-num">148.</span></a> Clear output/ when things make no sense</h3>
 <p>Incremental compilation is a tremendous convenience until it produces a stale artifact. This happens most often after renaming modules, changing the package set, switching git branches that reorganised the source tree, or upgrading the compiler.</p>
 <p>The symptoms are distinctive: duplicate module errors for modules that exist only once, type errors that contradict what you can see in the source, "module not found" for a module you just created. The common thread is that the error does not match reality.</p>
 <pre><code class="language-bash">rm -rf output .spago
 spago build</code></pre>
 <p>This costs thirty seconds on a clean build and saves thirty minutes of debugging a phantom. It is not a sign of a broken tool — incremental compilation systems in every language have this failure mode. The important thing is to recognise the symptoms and reach for the fix without guilt.</p>
 <p>If you find yourself clearing <code>output/</code> routinely (more than once a week), something else is wrong — likely a build script that modifies source files in place, or a symlink that confuses the watcher.</p>
-<h3 id="entry-148"><a href="#entry-148" class="entry-link"><span class="entry-num">148.</span></a> The registry version must match what the solver sees</h3>
+<h3 id="entry-149"><a href="#entry-149" class="entry-link"><span class="entry-num">149.</span></a> The registry version must match what the solver sees</h3>
 <p>Your workspace's <code>packageSet.registry</code> field specifies a snapshot of the PureScript registry. Only packages published at or before that snapshot are visible to the resolver.</p>
 <pre><code class="language-yaml">workspace:
   packageSet:
     registry: 63.2.0  # Packages published after this snapshot are invisible.</code></pre>
 <p>A package that appears on Pursuit, that you can browse and read the documentation for, may nonetheless fail to resolve if it was published after your registry snapshot. The error — typically "package not found" or "no version satisfying constraint" — gives no hint that the issue is temporal.</p>
 <p>The fix is either to bump the registry version to a snapshot that includes the package, or to add the package to <code>extraPackages</code> with an explicit source. When in doubt, check the package's publish date against your registry version.</p>
-<h3 id="entry-149"><a href="#entry-149" class="entry-link"><span class="entry-num">149.</span></a> Use spago ls packages and spago ls deps to debug resolution</h3>
+<h3 id="entry-150"><a href="#entry-150" class="entry-link"><span class="entry-num">150.</span></a> Use spago ls packages and spago ls deps to debug resolution</h3>
 <p>When a package is "not found" and you are not sure why, two commands answer most questions:</p>
 <pre><code class="language-bash"># What packages does my current package set contain?
 spago ls packages
@@ -2353,7 +2379,7 @@ spago ls deps</code></pre>
 <section id="sec-15">
 <h2><a href="#sec-15">XIV. Power tools — when to wield, when to sheathe</a></h2>
 <p>PureScript offers type-level programming, extensible effects, and generic programming over row types. These are genuine capabilities, not parlour tricks. But they carry costs in compile time, error message clarity, and code legibility. Reach for them when simpler tools fall short, not before.</p>
-<h3 id="entry-150"><a href="#entry-150" class="entry-link"><span class="entry-num">150.</span></a> Do not reproduce a lax type system with powerful tools</h3>
+<h3 id="entry-151"><a href="#entry-151" class="entry-link"><span class="entry-num">151.</span></a> Do not reproduce a lax type system with powerful tools</h3>
 <p>Do not be seduced into reproducing a more lax type system with PureScript's powerful tools. <code>Variant</code>, <code>RowList</code>, and heterogeneous record machinery are genuine capabilities, but the temptation is to reach for them to build the kind of loose, dynamic-feeling structures familiar from less precise languages — open unions where a closed sum type would do, generic record traversals where three concrete functions would suffice.</p>
 <pre><code class="language-haskell">-- If your sum type has four constructors, this is the right tool:
 data Output = Clicked | Hovered | Selected String | Dismissed
@@ -2376,7 +2402,7 @@ app :: forall r. Run (AppEffects + r) Unit</code></pre>
 type ChildOutput r = Variant (saved :: Entity, deleted :: EntityId | r)</code></pre>
 <p>In both cases, the defining characteristic is that the set of cases is genuinely <em>open</em> — downstream code must add its own cases without modifying the original type.</p>
 <p><strong>The costs are real.</strong> Type errors involving <code>RowList</code> constraints routinely span twenty lines. Compile times grow. Editor tooling struggles. The code resists casual modification. Start with a sum type. Move to <code>Variant</code> when you hit a concrete extensibility requirement that the sum type cannot satisfy. Reach for <code>RowList</code> traversal when the set of fields is genuinely unknown at definition time — not as a first resort.</p>
-<h3 id="entry-151"><a href="#entry-151" class="entry-link"><span class="entry-num">151.</span></a> Use type-level code for what only type-level code can do</h3>
+<h3 id="entry-152"><a href="#entry-152" class="entry-link"><span class="entry-num">152.</span></a> Use type-level code for what only type-level code can do</h3>
 <p>Type-level programming in PureScript — <code>Symbol</code>, <code>RowList</code>, type-class-level computation with functional dependencies — is a real capability, not a party trick. Libraries like <code>simple-json</code> and <code>routing-duplex</code> use it to derive codecs and parsers from types alone, eliminating entire categories of boilerplate.</p>
 <p>But type-level code has real costs. Compile times increase, sometimes dramatically. Error messages become walls of unsolved constraint text that even experienced programmers must squint at. And the code is legible only to the subset of PureScript programmers who have internalized the type-level idioms — a set that, in a small community, may be a set of one.</p>
 <pre><code class="language-haskell">-- Type-level: generic JSON codec derived by walking the RowList.
@@ -2391,7 +2417,7 @@ encodeUser :: User -&gt; Json
 encodeUser u = encodeJson { name: u.name, email: u.email }</code></pre>
 <p>The first version eliminates boilerplate across many record types — it earns its keep in a library like <code>simple-json</code>. The second is more readable, produces better errors, and is sufficient when you control the types. Note that row polymorphism (<code>forall r. { port :: Int | r } -&gt; Effect Unit</code>) is <em>not</em> what this entry is about — open records are basic PureScript and should be used freely. The warning applies to <code>RowList</code> iteration, <code>Symbol</code> manipulation, type-class-level computation with functional dependencies, and <code>Proxy</code>-heavy APIs.</p>
 <p>Reserve type-level machinery for guarantees that must hold at compile time and cannot be expressed any other way. If a plain function over a sum type solves the problem, it solves the problem.</p>
-<h3 id="entry-152"><a href="#entry-152" class="entry-link"><span class="entry-num">152.</span></a> Match the abstraction to the problem (Run, free monads, extensible effects)</h3>
+<h3 id="entry-153"><a href="#entry-153" class="entry-link"><span class="entry-num">153.</span></a> Match the abstraction to the problem (Run, free monads, extensible effects)</h3>
 <p><code>Run</code> is an extensible effects system built on free monads over variant rows. It lets you define effects as data types, compose them as row-polymorphic unions, and swap interpreters without changing business logic. If you have read the literature on algebraic effects or used <code>Eff</code> in Haskell's <code>freer-simple</code> or <code>polysemy</code>, the idea is familiar.</p>
 <p>For a large application with many interchangeable effect interpreters — say, a production interpreter that hits a database and a test interpreter that uses an in-memory map — <code>Run</code> is a legitimate architectural choice. The effect rows document exactly which capabilities a function requires, and the interpreters are first-class values you can compose and test independently.</p>
 <p>For a Halogen app with two or three effects — reading config, making HTTP requests, logging — <code>ReaderT Config Aff</code> is simpler, faster, and understood by every PureScript programmer who has read the Halogen guide. The overhead of defining effect types, writing interpreters, and resolving the row-polymorphic constraints is not justified by the flexibility you gain when there is only one interpreter you will ever use.</p>
@@ -2403,9 +2429,9 @@ type AppEffects = (db :: DB, log :: LOG, auth :: AUTH, cache :: CACHE)
 
 app :: forall r. Run (AppEffects + r) Unit</code></pre>
 <p>Match the abstraction to the problem. If you are not swapping interpreters, you are paying for extensibility you do not use.</p>
-<h3 id="entry-153"><a href="#entry-153" class="entry-link"><span class="entry-num">153.</span></a> Never use unsafeCoerce to hide types; use the CPS existential pattern</h3>
+<h3 id="entry-154"><a href="#entry-154" class="entry-link"><span class="entry-num">154.</span></a> Never use unsafeCoerce to hide types; use the CPS existential pattern</h3>
 <p>When you need to store values of different types in a collection, or pass a value whose concrete type the consumer need not know, the temptation is to reach for <code>unsafeCoerce</code> or <code>Foreign</code> to erase the type and cast it back later. This is unsafe in the precise sense that the compiler cannot check it — a refactor that changes the hidden type will compile successfully and crash at runtime.</p>
-<p>The safe alternative is the continuation-passing style (CPS) existential encoding described in <a href="#entry-119">entry 119</a>. To recap the pattern briefly:</p>
+<p>The safe alternative is the continuation-passing style (CPS) existential encoding described in <a href="#entry-120">entry 120</a>. To recap the pattern briefly:</p>
 <pre><code class="language-haskell">-- Hide a concrete type behind a constraint.
 newtype SomeShowable = SomeShowable (forall r. (forall a. Show a =&gt; a -&gt; r) -&gt; r)
 
@@ -2417,8 +2443,8 @@ showHidden :: SomeShowable -&gt; String
 showHidden (SomeShowable run) = run show</code></pre>
 <p>The consumer provides a function that works for <em>any</em> type satisfying <code>Show</code>, and the hidden value is applied to it. No casts, no runtime tags, no possibility of mismatch.</p>
 <p>The alternative — <code>unsafeCoerce</code>-ing to <code>Foreign</code> and casting back — is the kind of code that works until someone changes the hidden type. The CPS encoding makes that same change a compile error, which is where you want to discover it.</p>
-<p>If the rank-2 types feel unfamiliar, invest the time to understand <a href="#entry-119">entry 119</a>'s explanation. The pattern appears throughout the ecosystem, and it is the idiomatic way to express existentials in PureScript.</p>
-<h3 id="entry-154"><a href="#entry-154" class="entry-link"><span class="entry-num">154.</span></a> Existentials are an anti-pattern unless you have measured a performance need</h3>
+<p>If the rank-2 types feel unfamiliar, invest the time to understand <a href="#entry-120">entry 120</a>'s explanation. The pattern appears throughout the ecosystem, and it is the idiomatic way to express existentials in PureScript.</p>
+<h3 id="entry-155"><a href="#entry-155" class="entry-link"><span class="entry-num">155.</span></a> Existentials are an anti-pattern unless you have measured a performance need</h3>
 <p>CPS-encoded existential types in PureScript allow you to hide a type parameter behind a universal quantifier. They are occasionally necessary and almost always the wrong tool.</p>
 <p>The canonical alternative is a closure. Instead of packaging a value with its operations into an existential wrapper, close over the value and expose only the operations.</p>
 <pre><code class="language-haskell">-- Closure: simple, direct.
@@ -2437,7 +2463,7 @@ data Renderer = forall s. Renderer
   }</code></pre>
 <p>Existential types earned their place in Halogen's internal architecture, where they produced roughly 40% memory reduction when processing millions of virtual DOM nodes. That is an exceptional case in a framework's hot path, measured and justified. For application code, the closure version is simpler, carries no encoding overhead, and composes naturally with the rest of PureScript. (Nate Faubion)</p>
 <p>Do not optimise for a problem you have not measured. Existentials are a power tool; most joins need wood glue.</p>
-<h3 id="entry-155"><a href="#entry-155" class="entry-link"><span class="entry-num">155.</span></a> Monomorphise hot paths</h3>
+<h3 id="entry-156"><a href="#entry-156" class="entry-link"><span class="entry-num">156.</span></a> Monomorphise hot paths</h3>
 <p>Polymorphic functions in PureScript are compiled to JavaScript functions that receive type class dictionaries as extra arguments. At each call site, the compiler passes the appropriate dictionary. This is the mechanism behind ad-hoc polymorphism, and for most code the overhead is negligible.</p>
 <p>In tight loops or performance-critical sections, the dictionary lookup and indirect call can matter. If profiling reveals a polymorphic function as a bottleneck, write a monomorphic wrapper:</p>
 <pre><code class="language-haskell">-- Polymorphic:
@@ -2453,7 +2479,7 @@ sumNumbers = foldl add zero</code></pre>
 <section id="sec-16">
 <h2><a href="#sec-16">XV. Halogen patterns</a></h2>
 <p>Halogen is PureScript's most widely used UI framework. These entries cover patterns specific to Halogen's component model — not general PureScript style, but idioms that make Halogen code cleaner and more maintainable.</p>
-<h3 id="entry-156"><a href="#entry-156" class="entry-link"><span class="entry-num">156.</span></a> Prefer render functions over components</h3>
+<h3 id="entry-157"><a href="#entry-157" class="entry-link"><span class="entry-num">157.</span></a> Prefer render functions over components</h3>
 <p>Not every piece of reusable HTML needs to be a Halogen component. A component carries overhead: a <code>State</code> type, an <code>Action</code> type, an <code>initialState</code>, a <code>handleAction</code>, lifecycle management, and a slot type at every use site. If the piece in question has no independent state and raises no actions, all of that machinery is waste.</p>
 <p>A plain render function is simpler:</p>
 <pre><code class="language-haskell">-- A render function: no state, no lifecycle, no slot type
@@ -2462,7 +2488,7 @@ statusBadge = case _ of
   Active   -&gt; HH.span [ HP.class_ (ClassName "badge-active") ] [ HH.text "Active" ]
   Inactive -&gt; HH.span [ HP.class_ (ClassName "badge-inactive") ] [ HH.text "Inactive" ]</code></pre>
 <p>Use a component when you need internal state, subscriptions, or effects in response to user interaction. Use a render function — a value or function returning <code>HTML</code> — when you are simply translating data into markup. The distinction is not about size; it is about whether the thing has behaviour of its own.</p>
-<h3 id="entry-157"><a href="#entry-157" class="entry-link"><span class="entry-num">157.</span></a> Store minimal canonical state; derive the rest in render</h3>
+<h3 id="entry-158"><a href="#entry-158" class="entry-link"><span class="entry-num">158.</span></a> Store minimal canonical state; derive the rest in render</h3>
 <p>If a value can be computed from other state, compute it in <code>render</code>. Do not store it alongside the data it depends on.</p>
 <pre><code class="language-haskell">-- Derived state stored explicitly: can go stale
 type State =
@@ -2486,7 +2512,32 @@ render state =
     ...</code></pre>
 <p>Every piece of derived state is a synchronisation obligation. When you update <code>items</code>, you must remember to update <code>selectedItems</code> and <code>totalPrice</code>. Forget one, and the UI shows stale data with no compiler warning.</p>
 <p>The canonical state is the smallest set of values from which everything else can be recomputed. Store that, and let <code>render</code> do the rest.</p>
-<h3 id="entry-158"><a href="#entry-158" class="entry-link"><span class="entry-num">158.</span></a> Model component actions as what happened, not what to do</h3>
+<h3 id="entry-159"><a href="#entry-159" class="entry-link"><span class="entry-num">159.</span></a> Know what a render costs: it runs on every change of state</h3>
+<p><a href="#entry-158">Entry 158</a> says to derive in <code>render</code>, and it is right: a derived value that is stored can go stale. The price is that everything <code>render</code> derives is derived again at every <code>H.modify_</code>. A click pays it once and nobody notices. A text field whose value lives in the state pays it for each key, and a handler that records what the pointer is over pays it for each move.</p>
+<pre><code class="language-haskell">render state =
+  let
+    report = summarise state.orders        -- half a second on a real month of orders
+  in
+    HH.div_
+      [ HH.input [ HP.value state.note, HE.onValueInput NoteChanged ]
+      , reportView report
+      ]</code></pre>
+<p>Type a sentence into that field and the words arrive seconds after the keys. Nothing is wrong with the field; it is waiting for the report.</p>
+<p><a href="#entry-157">Entry 157</a> sharpens this. One large component built from render functions is simpler than a tree of components, and it also means that a key pressed in one field redraws everything the component draws.</p>
+<p>First, find out. <code>render</code> is a pure function of the state, so a redraw can be timed in a test with no browser: build a state from data of real size, call <code>render</code>, and fail if it takes longer than a budget. Fixtures of ten rows hide every piece of work that is repeated for each row (<a href="#entry-110">entry 110</a>); a real snapshot does not.</p>
+<p>Then, when a derivation is honestly expensive, keep <a href="#entry-158">entry 158</a>'s discipline and move where the work is done:</p>
+<pre><code class="language-haskell">-- 1. Skip the subtree while its arguments are the same values as last time.
+, HH.lazy reportView state.orders
+
+-- 2. Derive when the input arrives, through the one function that derives it.
+handleAction = case _ of
+  Receive input -&gt; H.modify_ _ { input = input, report = summarise input.orders }
+
+-- 3. Let the field keep its own keys: a small child component, or
+--    `onValueChange`, which speaks when the typing is done.</code></pre>
+<p><code>HH.lazy</code> compares by reference, both the argument and the function. So pass a value that is in the state as it stands, and a function defined at the top level. A record or an array put together inside <code>render</code> is a new value at every redraw, a lambda written there is a new function, and neither ever matches.</p>
+<p>The second is the one to be careful with, because it is stored derived state again. Keep it honest by having exactly one function that computes it and calling that function everywhere the input can change, so that there is still nothing to remember.</p>
+<h3 id="entry-160"><a href="#entry-160" class="entry-link"><span class="entry-num">160.</span></a> Model component actions as what happened, not what to do</h3>
 <p>Name actions after events, not effects. An action is a record of something that occurred; the handler decides what it means.</p>
 <p class="code-label">Prefer:</p>
 <pre><code class="language-haskell">data Action
@@ -2502,7 +2553,7 @@ render state =
   | FetchInitialData</code></pre>
 <p>The first set describes what the user did. The second prescribes what the system should do, embedding implementation decisions in the type. When requirements change — perhaps <code>FilterToggled</code> should now also log an analytics event — the event-style action accommodates the change in the handler without renaming the action. The imperative-style action, <code>SetFilterAndRefresh</code>, must either be renamed (breaking every reference) or become a lie.</p>
 <p>Actions named after events also compose better with parent-child communication. A parent receiving <code>ResultClicked</code> can decide independently what that means. A parent receiving <code>NavigateToResult</code> has already been told what to do.</p>
-<h3 id="entry-159"><a href="#entry-159" class="entry-link"><span class="entry-num">159.</span></a> Use the ReaderT pattern for non-trivial Halogen apps</h3>
+<h3 id="entry-161"><a href="#entry-161" class="entry-link"><span class="entry-num">161.</span></a> Use the ReaderT pattern for non-trivial Halogen apps</h3>
 <p>As applications grow, components need access to shared resources: API clients, configuration, authentication state. Threading these as props through every layer of the component tree does not scale.</p>
 <p>The <code>ReaderT</code> pattern, demonstrated extensively in Real World Halogen, provides a principled alternative. Your application monad carries an environment, and any component can read from it.</p>
 <pre><code class="language-haskell">newtype AppM a = AppM (ReaderT Env Aff a)
@@ -2518,12 +2569,12 @@ derive newtype instance MonadAff AppM
 instance MonadAsk Env AppM where
   ask = AppM ask</code></pre>
 <p>For global mutable state — the current user, a notification queue — prefer <code>halogen-store</code> over rolling your own <code>ReaderT</code> with a <code>Ref</code>. The library handles subscription, notification of changes, and cleanup. Reserve manual <code>ReaderT</code> + <code>Ref</code> for cases where you need fine-grained control over when subscribers are notified. (Thomas Honeyman)</p>
-<p>See also <a href="#entry-93">entry 93</a> on newtypes for transformer stacks, and <a href="#entry-166">entry 166</a> on the capability pattern that builds on this foundation.</p>
+<p>See also <a href="#entry-93">entry 93</a> on newtypes for transformer stacks, and <a href="#entry-168">entry 168</a> on the capability pattern that builds on this foundation.</p>
 </section>
 <section id="sec-17">
 <h2><a href="#sec-17">XVI. Practical tasks</a></h2>
 <p>Concrete guidance for common programming tasks. Each entry recommends a specific library or approach for a specific problem, chosen for reliability and ecosystem fit.</p>
-<h3 id="entry-160"><a href="#entry-160" class="entry-link"><span class="entry-num">160.</span></a> Generating random values: use Effect.Random, not unsafePerformEffect</h3>
+<h3 id="entry-162"><a href="#entry-162" class="entry-link"><span class="entry-num">162.</span></a> Generating random values: use Effect.Random, not unsafePerformEffect</h3>
 <p>Random number generation is an effect. It reads from a source of entropy, which is external state by definition. Wrapping it in <code>unsafePerformEffect</code> to get a "pure" random value is not pure — it is a lie that the compiler cannot detect but your program's behaviour will eventually reveal.</p>
 <pre><code class="language-haskell">-- Wrong: pretending randomness is pure.
 randomColor :: String
@@ -2537,7 +2588,7 @@ randomColor = do
   i &lt;- randomInt 0 5
   pure (fromMaybe "#000" (colors !! i))</code></pre>
 <p>Use <code>Effect.Random</code> for one-off random values in effectful code. Use <code>MonadGen</code> and <code>Gen</code> for property-testing generators, where you need controlled, reproducible randomness from a seed. If you need deterministic "randomness" for a pure function — procedural generation, shuffling with a known seed — pass the seed explicitly and use a pure PRNG. The type signature should always tell the truth about where the entropy comes from.</p>
-<h3 id="entry-161"><a href="#entry-161" class="entry-link"><span class="entry-num">161.</span></a> CLI argument parsing: use optparse, not hand-rolled case matching on argv</h3>
+<h3 id="entry-163"><a href="#entry-163" class="entry-link"><span class="entry-num">163.</span></a> CLI argument parsing: use optparse, not hand-rolled case matching on argv</h3>
 <p><code>purescript-optparse</code> gives you typed argument parsing with help text generation, subcommands, default values, and validation — all derived from a declarative description of your interface.</p>
 <pre><code class="language-haskell">-- Structured: self-documenting, validated, composable.
 opts :: Parser Options
@@ -2555,7 +2606,7 @@ main = do
     _, _ -&gt; log "Usage: mytool --input &lt;path&gt;"</code></pre>
 <p>Manually indexing into <code>process.argv</code> produces code that is fragile when arguments are reordered, undocumented when someone passes <code>--help</code>, and silently wrong when optional arguments shift the indices. A declarative parser describes the interface once and derives both the parsing logic and the usage message from that single description.</p>
 <p>Even for tools with only one or two arguments, the structured approach costs less than the debugging session you will eventually have when someone passes the arguments in the wrong order.</p>
-<h3 id="entry-162"><a href="#entry-162" class="entry-link"><span class="entry-num">162.</span></a> Date and time: use the types, not epoch integers</h3>
+<h3 id="entry-164"><a href="#entry-164" class="entry-link"><span class="entry-num">164.</span></a> Date and time: use the types, not epoch integers</h3>
 <p>Passing <code>Int</code> or <code>Number</code> for timestamps invites an entire category of arithmetic errors: milliseconds versus seconds, timezone-unaware subtraction, comparing instants with durations.</p>
 <pre><code class="language-haskell">-- Opaque integers: what unit? what timezone? who knows.
 isExpired :: Int -&gt; Int -&gt; Boolean
@@ -2569,7 +2620,7 @@ timeUntilExpiry :: Instant -&gt; Instant -&gt; Duration
 timeUntilExpiry expiresAt now = diff expiresAt now</code></pre>
 <p>Use <code>DateTime</code> for calendar dates and times, <code>Instant</code> for points on the UTC timeline, and <code>Duration</code> or <code>Milliseconds</code> for differences between them. The date and time libraries (<code>purescript-datetime</code>, <code>purescript-now</code>) provide these types with the arithmetic you need. The compiler will prevent you from adding an <code>Instant</code> to an <code>Instant</code> or subtracting a <code>Duration</code> from a <code>Date</code> — errors that are trivially easy with bare integers and surprisingly common in production code.</p>
 <p>Convert to and from epoch integers at the boundary: when reading from a database, an API response, or a JavaScript interop call. Inside your program, let the types carry the meaning.</p>
-<h3 id="entry-163"><a href="#entry-163" class="entry-link"><span class="entry-num">163.</span></a> Regular expressions: compile once, use many</h3>
+<h3 id="entry-165"><a href="#entry-165" class="entry-link"><span class="entry-num">165.</span></a> Regular expressions: compile once, use many</h3>
 <p><code>Regex.regex</code> returns <code>Either String Regex</code> because the pattern string might be syntactically invalid. This is a check that needs to happen once, not on every use.</p>
 <pre><code class="language-haskell">-- Right: compile once, reuse.
 numberPattern :: Regex
@@ -2586,7 +2637,7 @@ extractNumbers = map \s -&gt;
     Right r -&gt; match r s</code></pre>
 <p>If the pattern is a literal known at compile time, <code>unsafePartial $ fromRight</code> is justified — you are asserting that the string is a valid regex, and if it is not, the crash at startup is the correct behaviour. For patterns constructed from user input, handle the <code>Left</code> case properly and compile once at the point of input, passing the compiled <code>Regex</code> value to everything downstream.</p>
 <p>Compiling a regex is not expensive in absolute terms, but doing it inside a tight loop is the kind of unnecessary work that accumulates quietly until profiling reveals it.</p>
-<h3 id="entry-164"><a href="#entry-164" class="entry-link"><span class="entry-num">164.</span></a> HTTP requests: decode the response, do not assume its shape</h3>
+<h3 id="entry-166"><a href="#entry-166" class="entry-link"><span class="entry-num">166.</span></a> HTTP requests: decode the response, do not assume its shape</h3>
 <p>An HTTP response body is a <code>String</code> or an <code>ArrayBuffer</code>. It is not your domain type. The gap between the wire format and your types is where every integration bug lives, and a codec is the firewall.</p>
 <pre><code class="language-haskell">-- Wishful thinking: assuming the response matches.
 fetchUser :: Int -&gt; Aff User
@@ -2602,7 +2653,7 @@ fetchUser id = do
 <p>The server will eventually change its response format — a field will be renamed, a nullable field will appear, an envelope will be added. Your decoder is the single place where that change surfaces as an error rather than propagating silently through your application as a wrong value in the right type.</p>
 <p>Write the decoder alongside the request function. Test it against example responses. When the API changes, the decoder fails loudly and locally, not quietly and everywhere.</p>
 <p>A pragmatic exception: if you are on a JavaScript backend and receiving very large JSON payloads (megabytes of data), the overhead of a full decode-and-reconstruct pass may matter. In that narrow case, treating the parsed JSON as a trusted JavaScript object — skipping the PureScript codec — is a defensible performance trade-off. Document it explicitly, confine it to one module, and accept the runtime risk. This is a production performance decision, not a default.</p>
-<h3 id="entry-165"><a href="#entry-165" class="entry-link"><span class="entry-num">165.</span></a> File I/O in Node: use the Aff wrappers, not raw FFI</h3>
+<h3 id="entry-167"><a href="#entry-167" class="entry-link"><span class="entry-num">167.</span></a> File I/O in Node: use the Aff wrappers, not raw FFI</h3>
 <p><code>purescript-node-fs-aff</code> wraps Node's <code>fs</code> module with <code>Aff</code>-based functions that handle callbacks, errors, and cancellation correctly. Using the callback-based FFI directly means reimplementing all of this by hand.</p>
 <pre><code class="language-haskell">-- Raw FFI: you own the callback, the error handling, and the cancellation.
 foreign import readFileImpl :: String -&gt; (String -&gt; Effect Unit) -&gt; (Error -&gt; Effect Unit) -&gt; Effect Unit
@@ -2613,7 +2664,7 @@ import Node.FS.Aff (readTextFile)
 contents &lt;- readTextFile UTF8 "/path/to/file"</code></pre>
 <p><code>Aff</code> gives you structured error handling with <code>try</code> and <code>catchError</code>, automatic resource cleanup with <code>bracket</code>, and cancellation propagation through <code>forkAff</code>. Writing raw callback-based FFI means giving up all three and rebuilding them ad hoc, or more likely, not rebuilding them and discovering the gap in production.</p>
 <p>The same principle applies to any Node API that uses callbacks. If an <code>Aff</code> wrapper exists in the ecosystem, use it. If one does not, write a small wrapper using <code>makeAff</code> and contain the callback machinery in one place.</p>
-<h3 id="entry-166"><a href="#entry-166" class="entry-link"><span class="entry-num">166.</span></a> Logging: use structured data, not string concatenation</h3>
+<h3 id="entry-168"><a href="#entry-168" class="entry-link"><span class="entry-num">168.</span></a> Logging: use structured data, not string concatenation</h3>
 <p>String-concatenated log messages are easy to write and hard to use. They cannot be filtered, queried, or parsed reliably. They embed formatting decisions at every call site, making global changes to log format impossible.</p>
 <pre><code class="language-haskell">-- Unstructured: ungreppable, inconsistent, fragile.
 log ("User " &lt;&gt; show userId &lt;&gt; " logged in at " &lt;&gt; show timestamp &lt;&gt; " from " &lt;&gt; ipAddress)
@@ -2630,7 +2681,7 @@ type LogEntry =
 logEvent { level: Info, event: "login", userId, timestamp, metadata: Map.singleton "ip" ipAddress }</code></pre>
 <p>At minimum, define a <code>LogEntry</code> record and a single formatting function. Better, use a logging library that accepts structured data and routes it to the appropriate sink. The point is not sophistication — it is that the log format is defined in one place, not scattered across every <code>log</code> call in the codebase.</p>
 <p>Structured logging also makes the logging surface greppable in the source code. <code>logEvent</code> with a known record type is easy to find; <code>log ("User " &lt;&gt; ...)</code> in forty variations is not.</p>
-<h3 id="entry-167"><a href="#entry-167" class="entry-link"><span class="entry-num">167.</span></a> Environment variables: read at startup, not on demand</h3>
+<h3 id="entry-169"><a href="#entry-169" class="entry-link"><span class="entry-num">169.</span></a> Environment variables: read at startup, not on demand</h3>
 <p>Do not sprinkle <code>lookupEnv</code> calls throughout your codebase. Each one is an implicit dependency on external state — invisible in the type signature, untestable without modifying the environment, and discovered only at the moment of execution.</p>
 <pre><code class="language-haskell">-- Scattered: each module reads what it needs, when it needs it.
 connectDb :: Aff Connection
@@ -2661,7 +2712,7 @@ main = do
 <section id="sec-18">
 <h2><a href="#sec-18">XVII. Naming and style</a></h2>
 <p>Conventions that have no deep justification beyond consistency. Their value is that the community follows them; deviating without reason creates friction for readers who expect the standard patterns.</p>
-<h3 id="entry-168"><a href="#entry-168" class="entry-link"><span class="entry-num">168.</span></a> Order imports: Prelude, then libraries, then local modules</h3>
+<h3 id="entry-170"><a href="#entry-170" class="entry-link"><span class="entry-num">170.</span></a> Order imports: Prelude, then libraries, then local modules</h3>
 <p>Three groups, separated by blank lines, alphabetical within each group.</p>
 <pre><code class="language-haskell">import Prelude
 
@@ -2674,7 +2725,7 @@ import MyApp.Data.User (User)
 import MyApp.Util (formatDate)</code></pre>
 <p>The reader can tell at a glance what comes from the language's Prelude, what comes from the ecosystem, and what is project-local. When a module adds a new dependency, the diff touches only the relevant group. When reviewing unfamiliar code, the import section is a table of contents — keep it organised.</p>
 <p>Note: <code>purs-tidy</code> does not rearrange imports — it formats code structure but leaves import ordering to you. However, the PureScript language server provides <code>source.organizeImports</code> and <code>source.sortImports</code> code actions, which VS Code can run on save via <code>editor.codeActionsOnSave</code>. This removes unused imports and sorts alphabetically within each group — a useful complement to the grouping convention above.</p>
-<h3 id="entry-169"><a href="#entry-169" class="entry-link"><span class="entry-num">169.</span></a> Qualify container imports</h3>
+<h3 id="entry-171"><a href="#entry-171" class="entry-link"><span class="entry-num">171.</span></a> Qualify container imports</h3>
 <p><code>import Data.Map as Map</code> and write <code>Map.lookup</code>, <code>Map.insert</code>, <code>Map.empty</code> at every call site. The same for <code>Set</code>, <code>List</code>, <code>StrMap</code>, and any container whose operations have generic names.</p>
 <pre><code class="language-haskell">-- Ambiguous: which lookup? which empty?
 import Data.Map (lookup, insert, empty)
@@ -2687,14 +2738,14 @@ import Data.Set as Set
 result = Map.lookup key (Map.insert key value Map.empty)
 items  = Set.insert item Set.empty</code></pre>
 <p><code>lookup</code>, <code>insert</code>, <code>empty</code>, <code>singleton</code>, and <code>fromFoldable</code> appear in half a dozen modules. Qualifying them avoids name clashes and makes the container type visible without tracing back to the import list. The three extra characters per call site are an investment in readability that compounds over the life of the codebase.</p>
-<h3 id="entry-170"><a href="#entry-170" class="entry-link"><span class="entry-num">170.</span></a> Document every export with a doc comment</h3>
+<h3 id="entry-172"><a href="#entry-172" class="entry-link"><span class="entry-num">172.</span></a> Document every export with a doc comment</h3>
 <p>PureScript doc comments (<code>-- |</code>) appear in generated documentation and in IDE hover popups. Every exported function and type should have one.</p>
 <pre><code class="language-haskell">-- | Partition nodes into layers by their depth from the root.
 -- | Nodes unreachable from the root are placed in a separate overflow layer.
 layerByDepth :: Graph -&gt; Array (Array Node)</code></pre>
 <p>The comment describes what the function does and any non-obvious behaviour (the overflow layer). It does not describe the implementation. If a function is not worth documenting, it is probably not worth exporting.</p>
 <p>For internal helpers, a brief comment is still welcome but not obligatory — the type signature and a well-chosen name often suffice. For exports, the doc comment is part of the API contract. Write it as if the reader cannot see the source code, because often they cannot.</p>
-<h3 id="entry-171"><a href="#entry-171" class="entry-link"><span class="entry-num">171.</span></a> Documentation describes what, not how</h3>
+<h3 id="entry-173"><a href="#entry-173" class="entry-link"><span class="entry-num">173.</span></a> Documentation describes what, not how</h3>
 <p>"Returns the first element, or <code>Nothing</code> if empty." Not: "Pattern matches on the array, checks if the length is zero, then returns the head."</p>
 <pre><code class="language-haskell">-- | Compute the bounding box that encloses all points.
 -- | Returns Nothing if the array is empty.
@@ -2704,15 +2755,15 @@ boundingBox :: Array Point -&gt; Maybe BoundingBox
 -- | Folds over the array, tracking the min and max x and y
 -- | coordinates, then constructs a BoundingBox from the extremes.</code></pre>
 <p>If you feel the need to explain the mechanism, that is often a signal that the function is doing too much or that its name does not convey its purpose. A doc comment that restates the implementation in English is pure noise — the reader could have read the code. A doc comment that states the contract gives the reader something the code alone does not: permission to stop reading.</p>
-<h3 id="entry-172"><a href="#entry-172" class="entry-link"><span class="entry-num">172.</span></a> Use mixed case for abbreviations: HttpServer, not HTTPServer</h3>
+<h3 id="entry-174"><a href="#entry-174" class="entry-link"><span class="entry-num">174.</span></a> Use mixed case for abbreviations: HttpServer, not HTTPServer</h3>
 <p>When an abbreviation appears in a CamelCase identifier, treat it as a word: <code>HttpServer</code>, <code>JsonParser</code>, <code>XmlNode</code>. The exception is two-letter abbreviations, which remain uppercase: <code>IO</code>, <code>Id</code>.</p>
 <p>The reason is legibility at word boundaries. <code>HTTPSConnection</code> forces the reader to determine where <code>HTTPS</code> ends and <code>Connection</code> begins. <code>HttpsConnection</code> is unambiguous. <code>HTMLParser</code> could be <code>HT</code> + <code>MLParser</code> if you squint; <code>HtmlParser</code> cannot be misread.</p>
 <p>This convention follows the PureScript ecosystem's prevailing practice and aligns with the Haskell style guides (Tibbe, Kowainik). Consistency within a codebase matters more than the specific choice, but if you are starting fresh, mixed case is the safer default.</p>
-<h3 id="entry-173"><a href="#entry-173" class="entry-link"><span class="entry-num">173.</span></a> Use singular module names</h3>
+<h3 id="entry-175"><a href="#entry-175" class="entry-link"><span class="entry-num">175.</span></a> Use singular module names</h3>
 <p><code>Data.Map</code>, not <code>Data.Maps</code>. <code>MyApp.Route</code>, not <code>MyApp.Routes</code>. <code>Component.Sidebar</code>, not <code>Components.Sidebar</code>.</p>
 <p>A module represents a concept — the Map type and its operations, the Route type and its parser, the Sidebar component — not a collection of instances of that concept. The singular name is both more precise and more consistent with the PureScript and Haskell ecosystem conventions.</p>
 <p>The plural form tempts when a module contains "many things" — many routes, many components. But the module itself is still one thing: the namespace for those definitions. Name it for what it is, not what it contains.</p>
-<h3 id="entry-174"><a href="#entry-174" class="entry-link"><span class="entry-num">174.</span></a> Do not mix let and where in the same definition</h3>
+<h3 id="entry-176"><a href="#entry-176" class="entry-link"><span class="entry-num">176.</span></a> Do not mix let and where in the same definition</h3>
 <p>A definition that scatters bindings between <code>let</code> (above the main expression) and <code>where</code> (below it) forces the reader to look in two places to understand the function's vocabulary.</p>
 <pre><code class="language-haskell">-- Mixed: where is `margin` defined? Where is `scaled`?
 render state =
@@ -2723,7 +2774,7 @@ render state =
   factor = 2.5
   margin = 10.0</code></pre>
 <p>Pick one style per definition. Use <code>where</code> for named helpers that support the main expression. Use <code>let</code> for intermediate values that feed into the next step. Do not split the supporting cast between two stages.</p>
-<h3 id="entry-175"><a href="#entry-175" class="entry-link"><span class="entry-num">175.</span></a> Name recursive helpers go or loop</h3>
+<h3 id="entry-177"><a href="#entry-177" class="entry-link"><span class="entry-num">177.</span></a> Name recursive helpers go or loop</h3>
 <p>When a function uses an inner recursive helper with an accumulator, the conventional name is <code>go</code> (or sometimes <code>loop</code>). This is not a PureScript invention — it is established practice across Haskell, Scala, and the broader FP community.</p>
 <pre><code class="language-haskell">findIndex :: forall a. (a -&gt; Boolean) -&gt; Array a -&gt; Maybe Int
 findIndex pred arr = go 0
@@ -2733,7 +2784,7 @@ findIndex pred arr = go 0
     | pred (unsafePartial $ Array.unsafeIndex arr i) = Just i
     | otherwise = go (i + 1)</code></pre>
 <p>The name <code>go</code> signals "this is the tail-recursive workhorse; the outer function is the public interface." Any FP programmer recognises the pattern instantly. A descriptive name like <code>findFrom</code> is also fine, but avoid inventing a new naming convention for each function — consistency across the codebase is more valuable than local precision.</p>
-<h3 id="entry-176"><a href="#entry-176" class="entry-link"><span class="entry-num">176.</span></a> Do not shadow; the compiler warns for a reason</h3>
+<h3 id="entry-178"><a href="#entry-178" class="entry-link"><span class="entry-num">178.</span></a> Do not shadow; the compiler warns for a reason</h3>
 <p>Shadowing — binding a new value with the same name as an existing binding in scope — is legal PureScript. The compiler warns about it. Heed the warning.</p>
 <pre><code class="language-haskell">-- The second `result` shadows the first.
 do
@@ -2742,7 +2793,7 @@ do
   log result                      -- Which result? The formatted one.</code></pre>
 <p>In short functions, shadowing is merely confusing. In long <code>do</code> blocks — the kind that appear in Halogen <code>handleAction</code> functions — it is a reliable source of bugs. The old binding is still in scope but unreachable by name. A later refactor that reorders lines may silently change which <code>result</code> is referenced.</p>
 <p>The fix is usually a better name: <code>formatted</code>, <code>userStr</code>, or whatever describes the new value's role. If you cannot think of a distinct name, that is often a sign the two values should not coexist in the same scope.</p>
-<h3 id="entry-177"><a href="#entry-177" class="entry-link"><span class="entry-num">177.</span></a> Keep warnings under control</h3>
+<h3 id="entry-179"><a href="#entry-179" class="entry-link"><span class="entry-num">179.</span></a> Keep warnings under control</h3>
 <p>The PureScript compiler's warnings are precise: unused imports, missing type signatures, shadowed names, redundant patterns, incomplete binds. Most identify code that is wrong, dead, or unclear.</p>
 <p>In <code>spago.yaml</code>, you can enforce this:</p>
 <pre><code class="language-yaml">package:
@@ -2752,7 +2803,7 @@ do
     strict: true</code></pre>
 <p>A codebase with a dozen warnings trains its authors to ignore the thirteenth — which might be the one that matters. The goal is that every warning is either fixed or consciously suppressed with a reason.</p>
 <p>That said, "zero warnings always" is a guideline, not a law. Shadowed name warnings, for instance, are sometimes a sign of clear code — a <code>let</code> rebinding a function parameter with the same name after validation is arguably <em>more</em> readable than inventing a new name. The <code>censor_warnings</code> mechanism exists precisely so you can make deliberate, documented decisions about which warnings matter in your codebase. The sin is not having warnings; it is having warnings nobody looks at.</p>
-<h3 id="entry-178"><a href="#entry-178" class="entry-link"><span class="entry-num">178.</span></a> Spell out type variables that barely appear</h3>
+<h3 id="entry-180"><a href="#entry-180" class="entry-link"><span class="entry-num">180.</span></a> Spell out type variables that barely appear</h3>
 <p>A type parameter that occurs only a handful of times in a declaration has no business being abbreviated. <code>data Why rule ax</code> saves three characters over <code>data Why rule axiom</code> and charges every reader a decode.</p>
 <pre><code class="language-haskell">-- The abbreviation saves nothing worth saving:
 data Why rule ax
@@ -2769,7 +2820,7 @@ data Why rule axiom
 <section id="sec-19">
 <h2><a href="#sec-19">XVIII. Testing</a></h2>
 <p>PureScript's type system catches many bugs at compile time, but not all. Property-based testing and law checking fill the gap, especially for the algebraic structures that type classes encode.</p>
-<h3 id="entry-179"><a href="#entry-179" class="entry-link"><span class="entry-num">179.</span></a> Write property-based tests, not just examples</h3>
+<h3 id="entry-181"><a href="#entry-181" class="entry-link"><span class="entry-num">181.</span></a> Write property-based tests, not just examples</h3>
 <p>An example test says "this input produces this output." A property test says "for all inputs satisfying these constraints, this relationship holds." The second finds bugs the first never will, because it explores inputs the author did not think to try.</p>
 <pre><code class="language-haskell">-- Property: tests the relationship for all generated users
 quickCheck \(user :: User) -&gt;
@@ -2781,7 +2832,7 @@ it "decodes what it encodes" do
   decode userCodec (encode userCodec user) `shouldEqual` Right user</code></pre>
 <p>The property version requires an <code>Arbitrary User</code> instance, which forces you to think about the space of valid inputs — itself a useful exercise. It then generates hundreds of random users, including edge cases (empty strings, boundary values, unusual characters) that a hand-written example would never include.</p>
 <p>Good candidates for property tests: codec roundtrips, monoid laws (<code>mempty &lt;&gt; x === x</code>), idempotency (<code>f (f x) === f x</code>), commutativity, and ordering consistency. These are universal relationships, and testing them universally is what property-based testing is for.</p>
-<h3 id="entry-180"><a href="#entry-180" class="entry-link"><span class="entry-num">180.</span></a> Test laws with purescript-quickcheck-laws</h3>
+<h3 id="entry-182"><a href="#entry-182" class="entry-link"><span class="entry-num">182.</span></a> Test laws with purescript-quickcheck-laws</h3>
 <p>If your type has instances for <code>Eq</code>, <code>Ord</code>, <code>Semigroup</code>, <code>Monoid</code>, <code>Functor</code>, or <code>Monad</code>, those instances carry algebraic laws. <code>Eq</code> must be reflexive, symmetric, and transitive. <code>Semigroup</code>'s <code>append</code> must be associative. <code>Monad</code> must satisfy left identity, right identity, and associativity.</p>
 <p>An instance that violates its laws is worse than no instance at all. Code that uses your type through the class interface assumes the laws hold. When they do not, the bugs are subtle, non-local, and maddening to track down.</p>
 <pre><code class="language-haskell">import Test.QuickCheck.Laws.Data.Eq (checkEq)
@@ -2932,7 +2983,7 @@ fn = lookup key (singleton "a" 1)</code></pre>
 <p>Some codebases put each type, each component, each function group in its own module. Others keep related definitions together in larger files.</p>
 <p>The case for aggressive splitting: small modules are easy to navigate, easy to test in isolation, and produce clear dependency graphs. When a module has one responsibility, its imports and exports tell you everything about its relationships.</p>
 <p>The case for conservative splitting: PureScript's orphan-instance rule requires that type class instances live in the module that defines either the class or the type. Splitting a type and its instances across modules is either impossible or requires restructuring. Aggressive splitting also produces deep import chains and can make it harder to understand a feature's full implementation.</p>
-<p>A practical heuristic from <a href="#entry-135">entry 135</a>: keep modules under roughly 400 lines. This is loose enough to accommodate types with their instances and tight enough to prevent modules from becoming grab-bags. Split when a module has two unrelated responsibilities, not when it reaches an arbitrary line count.</p>
+<p>A practical heuristic from <a href="#entry-136">entry 136</a>: keep modules under roughly 400 lines. This is loose enough to accommodate types with their instances and tight enough to prevent modules from becoming grab-bags. Split when a module has two unrelated responsibilities, not when it reaches an arbitrary line count.</p>
 <h3 id="dg-11" class="dg-title"><a href="#dg-11" class="entry-link"><code>do</code> notation or bind chains</a></h3>
 <p><code>do</code> notation is overwhelmingly preferred in PureScript for monadic sequencing. But explicit <code>&gt;&gt;=</code> has its defenders for short pipelines.</p>
 <pre><code class="language-haskell">-- do notation: the standard.
@@ -2993,7 +3044,7 @@ render = case _ of
 </main>
 
 <footer>
-  <p>180 entries · 20 sections · 14 De Gustibus</p>
+  <p>182 entries · 20 sections · 14 De Gustibus</p>
   <p>Draft — March 2026</p>
 </footer>
 

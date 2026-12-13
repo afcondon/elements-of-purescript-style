@@ -119,6 +119,8 @@ Over: `getUser :: UserId -> Effect User`
 
 **Store minimal canonical state; derive the rest in `render`.**
 
+**`render` runs on every state change: each keystroke and pointer move that is in the state.** Derive in `render`, but know what it costs on real-size data (time it in a test; ten-row fixtures hide quadratics). If a derivation is heavy: wrap the subtree in `HH.lazy`, or derive once when the input arrives through one function, or give the text field its own small component.
+
 **Name actions as events, not commands.** `SearchTermChanged String`, not `UpdateSearchResults String`.
 
 ### PureScript is not Haskell
@@ -130,6 +132,8 @@ Over: `getUser :: UserId -> Effect User`
 **Write explicit `forall`** on every polymorphic signature.
 
 **Use `foldl` for strict accumulation.** PureScript is strict; `foldr` builds thunks.
+
+**Nothing is floated out of a loop for you.** `filter (\x -> f a b x) xs` redoes whatever `f a b` prepares for every `x`; write `filter (f a b) xs`, or bind `g = f a b` first. Define such a function as `f a b = let prepared = … in \x -> …`, never with `x` left of the `=`. Better still, build the index once and pass it.
 
 **Use records, not tuples, for named data.** `{ x: 1, y: 2 }` not `Tuple 1 2`.
 
