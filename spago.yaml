@@ -1,5 +1,5 @@
 package:
-  name: ecosystem-site
+  name: elements-of-purescript-style
   bundle:
     module: Main
     outfile: public/bundle.js
