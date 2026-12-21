@@ -15,6 +15,5 @@ package:
 
 workspace:
   packageSet:
-    registry: 77.13.1
-  extraPackages:
-    sigil: "0.4.0"
+    registry: 87.4.0
+  extraPackages: {}
